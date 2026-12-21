@@ -1,0 +1,15 @@
+# OS / Editor / IDE noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vs/
+.vscode/
+*.user
+*.suo
+*.tmp
+~$*.docx
+~$*.xlsx
+*.log
+
+# Local tooling / node (if added later)
+node_modules/
