@@ -1535,30 +1535,56 @@
 
   function getStepCompletionStatus(stepIdx, visit) {
     const a = visit.answers || {};
-    const statusFromKeys = (keys) => {
-      const filledCount = keys.filter((k) => isFilled(a[k])).length;
+    const statusFromKeys = (allKeys, reqKeys = []) => {
+      const filledCount = allKeys.filter((k) => isFilled(a[k])).length;
       if (filledCount === 0) return "empty";
-      if (filledCount >= keys.length) return "done";
+      if (filledCount >= allKeys.length) return "done";
+      if (reqKeys.length > 0 && reqKeys.every((k) => isFilled(a[k]))) return "req-done";
       return "partial";
     };
     switch (stepIdx) {
       case 0: return visit.checkedIn ? "done" : "empty";
-      case 1: return statusFromKeys(["teachersActual", "nonTeachingActual", "enrollmentActual", "attendanceActual", "teacherGuardian", "smcRte"]);
-      case 2: return statusFromKeys(["kitchenShed", "mealAsMenu", "mealQuality", "tithiBhojCount", "emmisAttTally", "emmisStaffUpgraded"]);
-      case 3: return statusFromKeys(["fireExtinguishersActual", "drinkingWaterActual", "cwsnToiletActual", "computersActual", "sanitaryMachine", "firstAid"]);
-      case 4: return statusFromKeys(["wallLOChart", "wallEmergencyPlan", "wallManoDarpan", "tofeiFollowed", "pocsoAwareness", "fireDrillDone", "cpd50Hours", "sdpPrepared", "vidyanjaliUploaded"]);
-      case 5: return statusFromKeys(["teachersLessonPlans", "teacherInnovative", "flnActivities", "hoiAcademic", "hoiManpower", "hoiInfra"]);
-      case 6: return statusFromKeys(["teacherName", "subject", "obsClass", "topic", "lessonPlan", "loAligned", "intro", "clarity", "questioning", "interaction", "participation", "teachingAid", "timeMgmt", "assessment", "obsStrength", "obsWeakness", "obsSuggestions"]);
+      case 1: return statusFromKeys(
+        ["teachersActual", "nonTeachingActual", "enrollmentActual", "attendanceActual", "teacherGuardian", "smcRte"],
+        ["teachersActual"]
+      );
+      case 2: return statusFromKeys(
+        ["kitchenShed", "mealAsMenu", "mealQuality", "tithiBhojCount", "emmisAttTally", "emmisStaffUpgraded"],
+        []
+      );
+      case 3: return statusFromKeys(
+        ["fireExtinguishersActual", "drinkingWaterActual", "cwsnToiletActual", "computersActual", "sanitaryMachine", "firstAid"],
+        ["fireExtinguishersActual", "drinkingWaterActual"]
+      );
+      case 4: return statusFromKeys(
+        ["wallLOChart", "wallEmergencyPlan", "wallManoDarpan", "tofeiFollowed", "pocsoAwareness", "fireDrillDone", "cpd50Hours", "sdpPrepared", "vidyanjaliUploaded"],
+        []
+      );
+      case 5: return statusFromKeys(
+        ["teachersLessonPlans", "teachersInService", "teacherInnovative", "flnActivities", "hoiAcademic", "hoiManpower", "hoiTeacher", "hoiStudents", "hoiInfra"],
+        []
+      );
+      case 6: return statusFromKeys(
+        ["teacherName", "subject", "obsClass", "topic", "lessonPlan", "loAligned", "intro", "clarity", "subjectCmd", "questioning", "interaction", "participation", "teachingAid", "timeMgmt", "diffInstr", "autonomy", "assessment", "obsStrength", "obsWeakness", "obsSuggestions"],
+        ["teacherName", "subject"]
+      );
       case 7: {
         const hasPhoto = (visit.photos || []).length > 0;
         const hasNote = isFilled(a.hoiRemarks);
-        const blockers = getSubmitBlockers(visit);
-        if (visit.status === "Submitted" || (blockers.length === 0 && hasPhoto && hasNote)) return "done";
-        if (hasPhoto || hasNote) return "partial";
+        if (visit.status === "Submitted" || (hasPhoto && hasNote)) return "done";
+        if (hasPhoto) return "req-done";
+        if (hasNote) return "partial";
         return "empty";
       }
       default: return "empty";
     }
+  }
+
+  function stepPillIcon(comp) {
+    if (comp === "done") return `<i class="bi bi-check-circle-fill"></i>`;
+    if (comp === "req-done") return `<i class="bi bi-info-circle-fill"></i>`;
+    if (comp === "partial") return `<i class="bi bi-dash-circle-fill"></i>`;
+    return ``;
   }
 
   function renderSurvey(root) {
@@ -1585,6 +1611,8 @@
     const isFirstStep = state.activeWizardStep === 0;
     const isLastStep = state.activeWizardStep === WIZARD_STEPS.length - 1;
     const nextLabel = (readOnly || isFirstStep) ? "Next" : "Save &amp; Next";
+
+    const showCheckInGate = !visit.checkedIn && !readOnly;
 
     root.innerHTML = `
       ${isFutureVisit ? `<div class="alert alert-info py-2 px-3 small mb-3"><i class="bi bi-calendar-event me-1"></i><strong>Upcoming Visit (${esc(fmtDate(visit.scheduledDate))}):</strong> Surveys can only be conducted on or after the scheduled date (till today: ${esc(fmtDate(TODAY))}).</div>` : ""}
@@ -1624,16 +1652,23 @@
         </div>
       </div>
 
+      ${showCheckInGate ? `
+      <div class="emmis-card mb-3">
+        <div class="p-3 p-md-4">${renderWizardStepContent(0, visit, school, a, readOnly, tlLive, pendingItems)}</div>
+      </div>` : `
+      <div class="step-legend no-print" aria-label="Section status color legend">
+        <span><span class="step-legend-dot" style="background:#6bbd19;"></span><strong>Fully Filled</strong></span>
+        <span><span class="step-legend-dot" style="background:#7c5ce0;"></span><strong>Only Required Filled</strong></span>
+        <span><span class="step-legend-dot" style="background:#f5a623;"></span><strong>Partially Filled</strong></span>
+        <span><span class="step-legend-dot" style="background:#cbd5e1;border:1px solid #94a3b8;"></span><strong>Not Filled</strong></span>
+        <span><span class="step-legend-dot" style="background:#346cb0;"></span><strong>Active Tab</strong></span>
+      </div>
+
       <nav aria-label="Survey steps" class="step-tracker mb-3 no-print" id="wizardStepStrip">
         ${WIZARD_STEPS.map((st, idx) => {
           const comp = getStepCompletionStatus(idx, visit);
           const isActive = idx === state.activeWizardStep;
-          const icon = comp === "done"
-            ? `<i class="bi bi-check-circle-fill"></i>`
-            : comp === "partial"
-              ? `<i class="bi bi-dash-circle-fill"></i>`
-              : ``;
-          return `<button type="button" class="step-pill ${comp} ${isActive ? "active" : ""}" data-step="${idx}" ${isActive ? 'aria-current="step"' : ""}>${icon}<span>${esc(st.label)}</span></button>`;
+          return `<button type="button" class="step-pill ${comp} ${isActive ? "active" : ""}" data-step="${idx}" ${isActive ? 'aria-current="step"' : ""}>${stepPillIcon(comp)}<span>${esc(st.label)}</span></button>`;
         }).join("")}
       </nav>
 
@@ -1649,7 +1684,7 @@
               : (!readOnly ? `<button type="button" class="btn btn-sm btn-success" id="btnSubmitSurvey"><i class="bi bi-send-check me-1"></i> Submit Report</button>` : "")}
           </div>
         </div>
-      </div>
+      </div>`}
 
       ${isSubmitted ? `<div class="emmis-card p-3 p-md-4"><h2 class="h6 fw-bold mb-3">Signatures</h2><div class="row g-3 text-center small">
         <div class="col-4"><div class="border-top pt-2 mt-4"><strong>Observer</strong><br>${esc(visit.officerName)}</div></div>
@@ -1669,6 +1704,7 @@
 
     byId("surveyVisitPicker").onchange = (e) => { state.activeVisitId = e.target.value; state.activeWizardStep = 0; state.wizardPillScrollLeft = 0; renderSurvey(root); };
     root.querySelectorAll("[data-step]").forEach((b) => b.onclick = () => { state.activeWizardStep = Number(b.dataset.step); renderSurvey(root); });
+    root.querySelectorAll("[data-obs-sub]").forEach((b) => b.onclick = () => { state.activeObsSub = b.dataset.obsSub; renderSurvey(root); });
     root.querySelectorAll("[data-jump-step]").forEach((b) => b.onclick = () => { state.activeWizardStep = Number(b.dataset.jumpStep); renderSurvey(root); window.scrollTo({ top: 0, behavior: "smooth" }); });
     const prevBtn = byId("btnPrevStep"); if (prevBtn) prevBtn.onclick = () => { if (state.activeWizardStep > 0) { state.activeWizardStep--; renderSurvey(root); } };
     const nextBtn = byId("btnNextStep"); if (nextBtn) nextBtn.onclick = () => { state.activeWizardStep++; saveState(); renderSurvey(root); };
@@ -1712,9 +1748,8 @@
       const idx = Number(btn.dataset.step);
       const comp = getStepCompletionStatus(idx, visit);
       const isActive = idx === state.activeWizardStep;
-      const icon = comp === "done" ? `<i class="bi bi-check-circle-fill"></i>` : comp === "partial" ? `<i class="bi bi-dash-circle-fill"></i>` : "";
       btn.className = `step-pill ${comp} ${isActive ? "active" : ""}`;
-      btn.innerHTML = `${icon}<span>${esc(WIZARD_STEPS[idx].label)}</span>`;
+      btn.innerHTML = `${stepPillIcon(comp)}<span>${esc(WIZARD_STEPS[idx].label)}</span>`;
     });
   }
 
@@ -1723,101 +1758,192 @@
     const previousOpenATTs = state.atts.filter((x) => x.schoolCode === school.code && x.status !== "Closed");
 
     if (stepIdx === 0) {
+      const distName = getDistrict(school.districtId)?.name || "—";
+      const blkName = getBlock(school.blockId)?.name || "—";
+      const crcName = getCRC(school.crcCode)?.name || "—";
+      const officerLabel = `${visit.officerName} (${DATA.ROLE_LABELS[visit.officerRole] || "CRCC"})`;
+      const showGateOnly = !visit.checkedIn && !readOnly;
       return `
-        <h2 class="h5 fw-bold mb-1">Pre-Visit Details &amp; Campus Check-In</h2>
-        <div class="row g-3 mb-3 mt-1">
-          <div class="col-md-6"><div class="p-3 rounded-3 h-100 border ${visit.checkedIn ? "bg-success bg-opacity-10 border-success" : "bg-light"}">
-            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+        <h2 class="h5 fw-bold mb-2">${showGateOnly ? "School Details &amp; Campus Check-In" : "Pre-Visit Details &amp; Campus Check-In"}</h2>
+        <div class="pdf-subcard">
+          <div class="pdf-subcard-head">
+            <i class="bi bi-info-circle me-1"></i>1. General School Information
+          </div>
+          <div class="pdf-subcard-body">
+            <div class="row g-2 small">
+              <div class="col-12 col-md-6"><div class="text-muted" style="font-size:.72rem;">Name of School</div><div class="fw-semibold text-dark">${esc(school.name)}</div></div>
+              <div class="col-6 col-md-3"><div class="text-muted" style="font-size:.72rem;">UDISE Number</div><div class="fw-semibold text-dark">${esc(school.udise)}</div></div>
+              <div class="col-6 col-md-3"><div class="text-muted" style="font-size:.72rem;">Year of Establishment</div><div class="fw-semibold text-dark">${esc(school.estYear || "—")}</div></div>
+              <div class="col-6 col-md-4"><div class="text-muted" style="font-size:.72rem;">Name of HoI / Incharge</div><div class="fw-semibold text-dark">${esc(school.hoi)}</div></div>
+              <div class="col-6 col-md-4"><div class="text-muted" style="font-size:.72rem;">Contact Number</div><div class="fw-semibold text-dark">${esc(school.hoiPhone || "—")}</div></div>
+              <div class="col-12 col-md-4"><div class="text-muted" style="font-size:.72rem;">School Management</div><div class="fw-semibold text-dark">${esc(school.mgmtType || "Government")}</div></div>
+              <div class="col-12 col-md-6"><div class="text-muted" style="font-size:.72rem;">Name of Inspecting Officer &amp; Designation</div><div class="fw-semibold text-dark">${esc(officerLabel)}</div></div>
+              <div class="col-12 col-md-6"><div class="text-muted" style="font-size:.72rem;">Block / Cluster &amp; District</div><div class="fw-semibold text-dark">${esc(blkName)} / ${esc(crcName)} &amp; ${esc(distName)}</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="${showGateOnly ? "mb-0" : "mb-3"}">
+          <div class="p-3 rounded-1 border ${visit.checkedIn ? "bg-success bg-opacity-10 border-success" : "bg-light"}">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
               <div class="fw-semibold"><i class="bi bi-geo-alt-fill me-1 ${visit.checkedIn ? "text-success" : "text-primary"}"></i>On-Campus Check-In</div>
-              ${visit.checkedIn ? `<span class="badge text-bg-success">Verified</span>` : `<span class="badge text-bg-warning">Required</span>`}
+              ${visit.checkedIn ? `<span class="badge text-bg-success">Verified</span>` : `<span class="badge text-bg-warning">Required to Start Survey</span>`}
             </div>
             ${visit.checkedIn ? `<div class="small"><div><strong>Time:</strong> ${esc(visit.checkInTime)}</div><div><strong>Distance from school:</strong> <span class="text-success fw-semibold">${visit.checkInDistanceM} m</span></div></div>`
-              : `<p class="small text-muted mb-2">${school.hasGIS ? "Verify your location at the school premises to mark visited." : `<span class="text-danger fw-semibold">School location pin is missing.</span>`}</p>${!readOnly ? `<button type="button" class="btn btn-primary btn-sm" id="btnTriggerCheckIn"><i class="bi bi-geo-alt me-1"></i> Check In Now</button>` : ""}`}
-          </div></div>
-          <div class="col-md-6"><div class="p-3 rounded-3 h-100 prefill-box">
-            <div class="fw-semibold text-primary mb-2"><i class="bi bi-building-check me-1"></i>Current EMMIS Records</div>
-            <div class="row g-2 small">
-              <div class="col-6">Teaching Staff: <strong>${school.emmis.teachers}</strong></div>
-              <div class="col-6">Enrolment: <strong>${school.emmis.enrollment}</strong></div>
-              <div class="col-6">Fire Extinguishers: <strong>${school.emmis.fireExtinguishers}</strong></div>
-              <div class="col-6">Drinking Water: <strong>${school.emmis.drinkingWater ? "Yes" : "No"}</strong></div>
-              <div class="col-6">Boys/Girls Toilets: <strong>${school.emmis.boysToilet} / ${school.emmis.girlsToilet}</strong></div>
-              <div class="col-6">CWSN Toilet: <strong>${school.emmis.cwsnToilet ? "Yes" : "No"}</strong></div>
-            </div>
-          </div></div>
+              : `<p class="small text-muted mb-2">${school.hasGIS ? "Please check in at the school premises to unlock and begin the monitoring survey." : `<span class="text-danger fw-semibold">School location pin is missing.</span>`}</p>${!readOnly ? `<button type="button" class="btn btn-primary btn-sm" id="btnTriggerCheckIn"><i class="bi bi-geo-alt me-1"></i> Check In Now</button>` : ""}`}
+          </div>
         </div>
+        ${showGateOnly ? "" : `
         <h3 class="h6 fw-bold mb-2">Previous Open Actions (${previousOpenATTs.length})</h3>
-        ${previousOpenATTs.length ? `<ul class="list-group">${previousOpenATTs.map((x) => `<li class="list-group-item d-flex flex-wrap justify-content-between gap-2 small"><div><span class="badge ${x.isMismatch ? "text-bg-warning" : "text-bg-danger"} me-1">${esc(x.session)}</span>${esc(x.issue)}</div><span class="text-muted">Due: ${esc(fmtDate(x.dueDate))}</span></li>`).join("")}</ul>` : `<div class="small text-success">No pending actions.</div>`}`;
+        ${previousOpenATTs.length ? `<ul class="list-group">${previousOpenATTs.map((x) => `<li class="list-group-item d-flex flex-wrap justify-content-between gap-2 small"><div><span class="badge ${x.isMismatch ? "text-bg-warning" : "text-bg-danger"} me-1">${esc(x.session)}</span>${esc(x.issue)}</div><span class="text-muted">Due: ${esc(fmtDate(x.dueDate))}</span></li>`).join("")}</ul>` : `<div class="small text-success">No pending actions.</div>`}`}`;
     }
     if (stepIdx === 1) {
       const tMismatch = a.teachersActual !== undefined && a.teachersActual !== "" && Number(a.teachersActual) !== school.emmis.teachers;
       return `
-        <h2 class="h5 fw-bold mb-1">Staff, Enrolment &amp; Committees (PDF Sections 1–6)</h2>
-        <div class="row g-3 mt-1">
-          <div class="col-md-6"><label class="form-label small">Teaching Staff (Actual) <span class="text-danger">*</span></label>
-            <div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.teachers}</strong></span><input type="number" class="form-control" data-field="teachersActual" data-live-refresh="1" value="${esc(a.teachersActual ?? "")}" ${dis}></div>
-            ${tMismatch ? `<div class="mismatch-alert"><i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Mismatch:</strong> EMMIS shows ${school.emmis.teachers}, actual is ${a.teachersActual}.</div>` : ""}
+        <h2 class="h5 fw-bold mb-2">School Monitoring Format (Sections 1–6)</h2>
+        <div class="pdf-subcard">
+          <div class="pdf-subcard-head">Section 1 &amp; 2 · General Info &amp; Man-Power Status</div>
+          <div class="pdf-subcard-body row g-3">
+            <div class="col-md-6"><label class="form-label small">Teaching Staff (Actual) <span class="text-danger">*</span></label>
+              <div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.teachers}</strong></span><input type="number" class="form-control" data-field="teachersActual" data-live-refresh="1" value="${esc(a.teachersActual ?? "")}" ${dis}></div>
+              ${tMismatch ? `<div class="mismatch-alert"><i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Mismatch:</strong> EMMIS shows ${school.emmis.teachers}, actual is ${a.teachersActual}.</div>` : ""}
+            </div>
+            <div class="col-md-6"><label class="form-label small">Non-Teaching Staff (Actual)</label><div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.nonTeaching}</strong></span><input type="number" class="form-control" data-field="nonTeachingActual" value="${esc(a.nonTeachingActual ?? "")}" ${dis}></div></div>
+            <div class="col-12"><label class="form-label small">Unauthorized Absence / Irregular Attendance Observed? (Administrative steps taken)</label><textarea class="form-control" rows="2" data-field="staffAbsenceNote" ${dis} placeholder="Optional remarks...">${esc(a.staffAbsenceNote || "")}</textarea></div>
           </div>
-          <div class="col-md-6"><label class="form-label small">Non-Teaching Staff (Actual)</label><div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.nonTeaching}</strong></span><input type="number" class="form-control" data-field="nonTeachingActual" value="${esc(a.nonTeachingActual ?? "")}" ${dis}></div></div>
-          <div class="col-md-6"><label class="form-label small">Student Enrolment</label><div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.enrollment}</strong></span><input type="number" class="form-control" data-field="enrollmentActual" value="${esc(a.enrollmentActual ?? "")}" ${dis}></div></div>
-          <div class="col-md-6"><label class="form-label small">Students Present Today</label><div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.attendanceToday}</strong></span><input type="number" class="form-control" data-field="attendanceActual" value="${esc(a.attendanceActual ?? "")}" ${dis}></div></div>
-          <div class="col-md-6"><label class="form-label small">Teacher-Guardian System?</label><select class="form-select" data-field="teacherGuardian" ${dis}>${["","Yes","Partially","No"].map((o) => `<option ${a.teacherGuardian === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-6"><label class="form-label small">SMC / SMDC as per RTE?</label><select class="form-select" data-field="smcRte" ${dis}>${["","Yes","No"].map((o) => `<option ${a.smcRte === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+        </div>
+        <div class="pdf-subcard">
+          <div class="pdf-subcard-head">Section 3 &amp; 4 · Teacher-Guardian, Enrolment &amp; Attendance</div>
+          <div class="pdf-subcard-body row g-3">
+            <div class="col-md-4"><label class="form-label small">Teacher-Guardian System?</label><select class="form-select" data-field="teacherGuardian" ${dis}>${["","Yes","Partially","No"].map((o) => `<option ${a.teacherGuardian === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Student Enrolment</label><div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.enrollment}</strong></span><input type="number" class="form-control" data-field="enrollmentActual" value="${esc(a.enrollmentActual ?? "")}" ${dis}></div></div>
+            <div class="col-md-4"><label class="form-label small">Students Present Today</label><div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.attendanceToday}</strong></span><input type="number" class="form-control" data-field="attendanceActual" value="${esc(a.attendanceActual ?? "")}" ${dis}></div></div>
+            <div class="col-md-6"><label class="form-label small">Irregular Students Identified &amp; Initiative</label><input class="form-control" data-field="irregularInitiative" value="${esc(a.irregularInitiative || "")}" ${dis}></div>
+            <div class="col-md-6"><label class="form-label small">Initiatives to Increase Enrolment</label><input class="form-control" data-field="enrolmentInitiative" value="${esc(a.enrolmentInitiative || "")}" ${dis}></div>
+          </div>
+        </div>
+        <div class="pdf-subcard mb-0">
+          <div class="pdf-subcard-head">Section 5 &amp; 6 · Dropouts &amp; Statutory Committees (SMC / SMDC)</div>
+          <div class="pdf-subcard-body row g-3">
+            <div class="col-md-6"><label class="form-label small">Dropouts / Initiatives to Check Dropouts</label><input class="form-control" data-field="dropoutNote" value="${esc(a.dropoutNote || "")}" ${dis}></div>
+            <div class="col-md-6"><label class="form-label small">Out-of-School Children Admitted (Count)</label><input type="number" class="form-control" data-field="ooscCount" value="${esc(a.ooscCount ?? "")}" ${dis}></div>
+            <div class="col-md-6"><label class="form-label small">SMC / SMDC as per RTE Guidelines?</label><select class="form-select" data-field="smcRte" ${dis}>${["","Yes","No"].map((o) => `<option ${a.smcRte === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-6"><label class="form-label small">Meeting Frequency</label><input class="form-control" data-field="smcFreq" value="${esc(a.smcFreq || "")}" ${dis} placeholder="e.g., Monthly / Quarterly"></div>
+          </div>
         </div>`;
     }
     if (stepIdx === 2) {
       return `
-        <h2 class="h5 fw-bold mb-1">PM POSHAN &amp; EMMIS Verification (PDF Sections 7–8)</h2>
-        <div class="row g-3 mt-1">
-          <div class="col-md-4"><label class="form-label small">Kitchen Shed Available?</label><select class="form-select" data-field="kitchenShed" ${dis}>${["","Yes","No"].map((o) => `<option ${a.kitchenShed === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">Meal as per Menu?</label><select class="form-select" data-field="mealAsMenu" ${dis}>${["","Yes","No"].map((o) => `<option ${a.mealAsMenu === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">Food Quality &amp; Hygiene</label><select class="form-select" data-field="mealQuality" data-live-refresh="1" ${dis}>${["","Good","Average","Poor"].map((o) => `<option ${a.mealQuality === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">Tithi Bhoj Provided</label><input type="number" class="form-control" data-field="tithiBhojCount" value="${esc(a.tithiBhojCount ?? "")}" ${dis}></div>
-          <div class="col-md-4"><label class="form-label small">Attendance Tally w/ EMMIS?</label><select class="form-select" data-field="emmisAttTally" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.emmisAttTally === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">Staff/Student Profiles Updated?</label><select class="form-select" data-field="emmisStaffUpgraded" ${dis}>${["","Yes","No"].map((o) => `<option ${a.emmisStaffUpgraded === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+        <h2 class="h5 fw-bold mb-2">PM POSHAN &amp; EMMIS Verification (Sections 7–8)</h2>
+        <div class="pdf-subcard">
+          <div class="pdf-subcard-head">Section 7 · PM POSHAN Review</div>
+          <div class="pdf-subcard-body row g-3">
+            <div class="col-md-4"><label class="form-label small">PM POSHAN In-Charge</label><input class="form-control" data-field="poshanIncharge" value="${esc(a.poshanIncharge || "")}" ${dis}></div>
+            <div class="col-md-4"><label class="form-label small">Kitchen Shed Available?</label><select class="form-select" data-field="kitchenShed" ${dis}>${["","Yes","No"].map((o) => `<option ${a.kitchenShed === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Menu Displayed?</label><select class="form-select" data-field="menuDisplayed" ${dis}>${["","Yes","No"].map((o) => `<option ${a.menuDisplayed === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Meal as per Menu?</label><select class="form-select" data-field="mealAsMenu" ${dis}>${["","Yes","No"].map((o) => `<option ${a.mealAsMenu === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Food Quality &amp; Taste</label><select class="form-select" data-field="mealQuality" data-live-refresh="1" ${dis}>${["","Good","Average","Poor"].map((o) => `<option ${a.mealQuality === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Tithi Bhoj Provided</label><input type="number" class="form-control" data-field="tithiBhojCount" value="${esc(a.tithiBhojCount ?? "")}" ${dis}></div>
+            <div class="col-md-4"><label class="form-label small">No. of Students Taking Meal</label><input type="number" class="form-control" data-field="mealStudentsCount" value="${esc(a.mealStudentsCount ?? "")}" ${dis}></div>
+            <div class="col-md-4"><label class="form-label small">Adequate Serving Utensils?</label><select class="form-select" data-field="adequateUtensils" ${dis}>${["","Yes","No"].map((o) => `<option ${a.adequateUtensils === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Dining Hall Available?</label><select class="form-select" data-field="diningHall" ${dis}>${["","Yes","No"].map((o) => `<option ${a.diningHall === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+          </div>
+        </div>
+        <div class="pdf-subcard mb-0">
+          <div class="pdf-subcard-head">Section 8 · EMMIS Data Verification</div>
+          <div class="pdf-subcard-body row g-3">
+            <div class="col-md-4"><label class="form-label small">EMMIS Data In-Charge</label><input class="form-control" data-field="emmisIncharge" value="${esc(a.emmisIncharge || "")}" ${dis}></div>
+            <div class="col-md-4"><label class="form-label small">Attendance Tally w/ EMMIS?</label><select class="form-select" data-field="emmisAttTally" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.emmisAttTally === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Staff/Student Profiles Updated?</label><select class="form-select" data-field="emmisStaffUpgraded" ${dis}>${["","Yes","No"].map((o) => `<option ${a.emmisStaffUpgraded === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Session Config Completed?</label><select class="form-select" data-field="emmisSessionCfg" ${dis}>${["","Yes","No"].map((o) => `<option ${a.emmisSessionCfg === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Infra Details Upgraded?</label><select class="form-select" data-field="emmisInfraUpgraded" ${dis}>${["","Yes","No"].map((o) => `<option ${a.emmisInfraUpgraded === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Transfers &amp; Pending Resolved?</label><select class="form-select" data-field="emmisTransfersResolved" ${dis}>${["","Yes","No"].map((o) => `<option ${a.emmisTransfersResolved === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+          </div>
         </div>`;
     }
     if (stepIdx === 3) {
       const fMismatch = a.fireExtinguishersActual !== undefined && a.fireExtinguishersActual !== "" && Number(a.fireExtinguishersActual) < school.emmis.fireExtinguishers;
       return `
-        <h2 class="h5 fw-bold mb-1">Infrastructure &amp; Safety Audit (PDF Section 9)</h2>
-        <div class="row g-3 mt-1">
-          <div class="col-md-6"><label class="form-label small">Functional Fire Extinguishers <span class="text-danger">*</span></label>
-            <div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.fireExtinguishers}</strong></span><input type="number" class="form-control" data-field="fireExtinguishersActual" data-live-refresh="1" value="${esc(a.fireExtinguishersActual ?? "")}" ${dis}></div>
-            ${fMismatch ? `<div class="mismatch-alert"><i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Mismatch:</strong> EMMIS shows ${school.emmis.fireExtinguishers}, functional is ${a.fireExtinguishersActual}.</div>` : ""}
+        <h2 class="h5 fw-bold mb-2">Infrastructure &amp; Safety Audit (Section 9)</h2>
+        <div class="pdf-subcard">
+          <div class="pdf-subcard-head">Key Safety &amp; EMMIS-Verified Items</div>
+          <div class="pdf-subcard-body row g-3">
+            <div class="col-md-6"><label class="form-label small">Functional Fire Extinguishers <span class="text-danger">*</span></label>
+              <div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.fireExtinguishers}</strong></span><input type="number" class="form-control" data-field="fireExtinguishersActual" data-live-refresh="1" value="${esc(a.fireExtinguishersActual ?? "")}" ${dis}></div>
+              ${fMismatch ? `<div class="mismatch-alert"><i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Mismatch:</strong> EMMIS shows ${school.emmis.fireExtinguishers}, functional is ${a.fireExtinguishersActual}.</div>` : ""}
+            </div>
+            <div class="col-md-3"><label class="form-label small">Safe Drinking Water? <span class="text-danger">*</span></label><select class="form-select" data-field="drinkingWaterActual" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.drinkingWaterActual === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-3"><label class="form-label small">CWSN Toilet &amp; Ramps?</label><select class="form-select" data-field="cwsnToiletActual" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.cwsnToiletActual === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Functional Computers</label><div class="input-group"><span class="input-group-text small bg-light">EMMIS: ${school.emmis.computers}</span><input type="number" class="form-control" data-field="computersActual" value="${esc(a.computersActual ?? school.emmis.computers)}" ${dis}></div></div>
+            <div class="col-md-4"><label class="form-label small">Sanitary Vending &amp; Incinerator?</label><select class="form-select" data-field="sanitaryMachine" ${dis}>${["","Yes","No","N/A"].map((o) => `<option ${a.sanitaryMachine === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Sick Room / First Aid?</label><select class="form-select" data-field="firstAid" ${dis}>${["","Yes","No"].map((o) => `<option ${a.firstAid === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
           </div>
-          <div class="col-md-3"><label class="form-label small">Safe Drinking Water? <span class="text-danger">*</span></label><select class="form-select" data-field="drinkingWaterActual" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.drinkingWaterActual === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-3"><label class="form-label small">CWSN Toilet?</label><select class="form-select" data-field="cwsnToiletActual" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.cwsnToiletActual === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">Functional Computers</label><div class="input-group"><span class="input-group-text small bg-light">EMMIS: ${school.emmis.computers}</span><input type="number" class="form-control" data-field="computersActual" value="${esc(a.computersActual ?? school.emmis.computers)}" ${dis}></div></div>
-          <div class="col-md-4"><label class="form-label small">Sanitary Vending &amp; Incinerator?</label><select class="form-select" data-field="sanitaryMachine" ${dis}>${["","Yes","No","N/A"].map((o) => `<option ${a.sanitaryMachine === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">Sick Room / First Aid?</label><select class="form-select" data-field="firstAid" ${dis}>${["","Yes","No"].map((o) => `<option ${a.firstAid === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+        </div>
+        <div class="pdf-subcard mb-0">
+          <div class="pdf-subcard-head">Additional Facility Checklist (Quick Select)</div>
+          <div class="pdf-subcard-body row g-2">
+            ${[
+              ["facHoiRoom","Separate HoI Room"], ["facStaffRoom","Staff Room"], ["facAdequateClass","Adequate Classrooms"],
+              ["facLibrary","Library / Reading Corner"], ["facSciLab","Science Lab"], ["facIctLab","ICT / ATL / Digital Library"],
+              ["facHandWash","Functional Hand Wash Basins"], ["facFurniture","Adequate Furniture"], ["facHall","Hall / Auditorium"],
+              ["facPlayground","Playground / Sports"], ["facBoundary","Boundary Wall / Fencing"], ["facElectricity","Electricity Connection"],
+              ["facSmartClass","Smart Classroom"], ["facCwsnRoom","CWSN Resource Room"], ["facSportsMat","Adequate Sports Material"],
+              ["facLandReg","Land Registered"], ["facRainWater","Rain Water Harvesting"], ["facKitchenGarden","Functional Kitchen Garden"]
+            ].map(([k, lbl]) => `<div class="col-6 col-md-4 col-lg-3">
+              <label class="form-label mb-1" style="font-size:.73rem;">${lbl}</label>
+              <select class="form-select form-select-sm" data-field="${k}" ${dis}>${["","Yes","No","N/A"].map((o) => `<option ${a[k] === o ? "selected" : ""} value="${o}">${o || "—"}</option>`).join("")}</select>
+            </div>`).join("")}
+          </div>
         </div>`;
     }
     if (stepIdx === 4) {
       const activeCustom = state.dynamicFields.filter((f) => f.active);
       return `
-        <h2 class="h5 fw-bold mb-1">Wall Displays, Policy &amp; Additional Questions (PDF Sections 10–20)</h2>
-        <div class="row g-3 mb-3 mt-1">
-          <div class="col-md-4"><label class="form-label small">LO Chart on Wall?</label><select class="form-select" data-field="wallLOChart" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallLOChart === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">Emergency Evacuation Plan?</label><select class="form-select" data-field="wallEmergencyPlan" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallEmergencyPlan === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">Mano-Darpan &amp; Tele-Manas?</label><select class="form-select" data-field="wallManoDarpan" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallManoDarpan === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">ToFEI Guidelines?</label><select class="form-select" data-field="tofeiFollowed" ${dis}>${["","Yes","No"].map((o) => `<option ${a.tofeiFollowed === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">POCSO &amp; COTPA Awareness?</label><select class="form-select" data-field="pocsoAwareness" ${dis}>${["","Yes","No"].map((o) => `<option ${a.pocsoAwareness === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">Disaster / Fire Drill?</label><select class="form-select" data-field="fireDrillDone" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.fireDrillDone === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">50-Hr CPD Status</label><input class="form-control" data-field="cpd50Hours" value="${esc(a.cpd50Hours || "")}" ${dis}></div>
-          <div class="col-md-4"><label class="form-label small">SDP Prepared?</label><select class="form-select" data-field="sdpPrepared" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.sdpPrepared === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-4"><label class="form-label small">Vidyanjali Uploaded?</label><select class="form-select" data-field="vidyanjaliUploaded" ${dis}>${["","Yes","No"].map((o) => `<option ${a.vidyanjaliUploaded === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+        <h2 class="h5 fw-bold mb-2">Wall Displays, Policy, Grants &amp; Clubs (Sections 10–20)</h2>
+        <div class="pdf-subcard">
+          <div class="pdf-subcard-head">Section 10 · Mandatory Wall Displays</div>
+          <div class="pdf-subcard-body row g-2">
+            <div class="col-6 col-md-4"><label class="form-label small">LO Chart on Wall?</label><select class="form-select form-select-sm" data-field="wallLOChart" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallLOChart === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-6 col-md-4"><label class="form-label small">Emergency Evacuation Plan?</label><select class="form-select form-select-sm" data-field="wallEmergencyPlan" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallEmergencyPlan === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-6 col-md-4"><label class="form-label small">Mano-Darpan &amp; Tele-Manas?</label><select class="form-select form-select-sm" data-field="wallManoDarpan" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallManoDarpan === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-6 col-md-4"><label class="form-label small">Emergency Contact Numbers?</label><select class="form-select form-select-sm" data-field="wallEmergencyContacts" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallEmergencyContacts === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-6 col-md-4"><label class="form-label small">Teachers Profile Displayed?</label><select class="form-select form-select-sm" data-field="wallTeacherProfile" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallTeacherProfile === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-6 col-md-4"><label class="form-label small">Attendance Chart Displayed?</label><select class="form-select form-select-sm" data-field="wallAttChart" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallAttChart === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+          </div>
         </div>
-        <div class="border-top pt-3"><h3 class="h6 fw-bold mb-2">Programme Questions</h3><div class="row g-3">
-          ${activeCustom.map((f) => `<div class="col-md-6"><label class="form-label small">${esc(f.label)} ${f.photoRequired ? '<span class="badge text-bg-info ms-1">Photo Req</span>' : ""}</label>
-            ${f.type === "select" ? `<select class="form-select" data-cfield="${f.id}" ${dis}><option value="">Select...</option>${(f.options || ["Yes","No"]).map((o) => `<option ${(visit.customAnswers?.[f.id] || "") === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
-              : f.type === "textarea" ? `<textarea class="form-control" rows="2" data-cfield="${f.id}" ${dis}>${esc(visit.customAnswers?.[f.id] || "")}</textarea>`
-              : `<input type="${f.type}" class="form-control" data-cfield="${f.id}" value="${esc(visit.customAnswers?.[f.id] || "")}" ${dis}>`}</div>`).join("")}
-        </div></div>`;
+        <div class="pdf-subcard">
+          <div class="pdf-subcard-head">Section 11 · Compliance with Policy Guidelines</div>
+          <div class="pdf-subcard-body row g-2">
+            <div class="col-6 col-md-4"><label class="form-label small">ToFEI Guidelines?</label><select class="form-select form-select-sm" data-field="tofeiFollowed" ${dis}>${["","Yes","No"].map((o) => `<option ${a.tofeiFollowed === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-6 col-md-4"><label class="form-label small">POCSO &amp; COTPA Awareness?</label><select class="form-select form-select-sm" data-field="pocsoAwareness" ${dis}>${["","Yes","No"].map((o) => `<option ${a.pocsoAwareness === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-6 col-md-4"><label class="form-label small">Disaster / Fire Drill?</label><select class="form-select form-select-sm" data-field="fireDrillDone" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.fireDrillDone === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-6 col-md-4"><label class="form-label small">Ek Bharat Shrestha Bharat?</label><select class="form-select form-select-sm" data-field="policyEbsb" ${dis}>${["","Yes","No"].map((o) => `<option ${a.policyEbsb === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-6 col-md-4"><label class="form-label small">Nasha Mukt Abhiyaan?</label><select class="form-select form-select-sm" data-field="policyNasha" ${dis}>${["","Yes","No"].map((o) => `<option ${a.policyNasha === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-6 col-md-4"><label class="form-label small">Friday Safety Fire?</label><select class="form-select form-select-sm" data-field="policyFridayFire" ${dis}>${["","Yes","No"].map((o) => `<option ${a.policyFridayFire === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+          </div>
+        </div>
+        <div class="pdf-subcard">
+          <div class="pdf-subcard-head">Sections 12–18 · CPD, Grants, SDP &amp; Vidhyanjali</div>
+          <div class="pdf-subcard-body row g-3">
+            <div class="col-md-4"><label class="form-label small">50-Hr CPD Status</label><input class="form-control" data-field="cpd50Hours" value="${esc(a.cpd50Hours || "")}" ${dis}></div>
+            <div class="col-md-4"><label class="form-label small">SDP Prepared?</label><select class="form-select" data-field="sdpPrepared" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.sdpPrepared === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-4"><label class="form-label small">Vidhyanjali Uploaded?</label><select class="form-select" data-field="vidyanjaliUploaded" ${dis}>${["","Yes","No"].map((o) => `<option ${a.vidyanjaliUploaded === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+            <div class="col-md-6"><label class="form-label small">Samagra Shiksha Grant Utilization</label><input class="form-control" data-field="grantUtil" value="${esc(a.grantUtil || "")}" ${dis}></div>
+            <div class="col-md-6"><label class="form-label small">Community / NGO / CSR Support</label><input class="form-control" data-field="csrSupport" value="${esc(a.csrSupport || "")}" ${dis}></div>
+          </div>
+        </div>
+        <div class="pdf-subcard mb-0">
+          <div class="pdf-subcard-head">Programme Questions</div>
+          <div class="pdf-subcard-body row g-3">
+            ${activeCustom.map((f) => `<div class="col-md-6"><label class="form-label small">${esc(f.label)} ${f.photoRequired ? '<span class="badge text-bg-info ms-1">Photo Req</span>' : ""}</label>
+              ${f.type === "select" ? `<select class="form-select" data-cfield="${f.id}" ${dis}><option value="">Select...</option>${(f.options || ["Yes","No"]).map((o) => `<option ${(visit.customAnswers?.[f.id] || "") === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+                : f.type === "textarea" ? `<textarea class="form-control" rows="2" data-cfield="${f.id}" ${dis}>${esc(visit.customAnswers?.[f.id] || "")}</textarea>`
+                : `<input type="${f.type}" class="form-control" data-cfield="${f.id}" value="${esc(visit.customAnswers?.[f.id] || "")}" ${dis}>`}</div>`).join("")}
+          </div>
+        </div>`;
     }
     if (stepIdx === 5) {
       return `
-        <h2 class="h5 fw-bold mb-1">Report on Teachers &amp; HoI/In-Charge (PDF Sections 21–22)</h2>
+        <h2 class="h5 fw-bold mb-1">Report on Teachers &amp; HoI/In-Charge (Sections 21–22)</h2>
         <div class="row g-3 mt-1 mb-3">
           <div class="col-md-6"><label class="form-label small">Teachers writing TC / Lesson Plans</label><input class="form-control" data-field="teachersLessonPlans" value="${esc(a.teachersLessonPlans || "")}" ${dis} placeholder="e.g., 10 / 12"></div>
           <div class="col-md-6"><label class="form-label small">In-service Training (last year)</label><input class="form-control" data-field="teachersInService" value="${esc(a.teachersInService || "")}" ${dis} placeholder="Count of teachers"></div>
@@ -1836,6 +1962,9 @@
         </div>`;
     }
     if (stepIdx === 6) {
+      const obsSub = state.activeObsSub || "A";
+      const readDateTime = `${fmtDate(visit.scheduledDate)}${visit.checkInTime ? ` · ${visit.checkInTime.split(" ").slice(1).join(" ")}` : ` · ${nowLabel().split(" ").slice(1).join(" ")}`}`;
+      const obsDesig = DATA.ROLE_LABELS[visit.officerRole] || "CRCC";
       const pedFields = [
         { k: "intro", label: "a) Lesson Introduction", opts: ["Engaging and connects prior knowledge", "Clear", "Basic"] },
         { k: "clarity", label: "b) Clarity of Explanation", opts: ["Clear and Accurate", "Sometimes Clear", "Difficult to understand"] },
@@ -1849,23 +1978,64 @@
         { k: "autonomy", label: "j) Learners Autonomy", opts: ["Students think, explore and present opinions", "Limited independence", "Teacher dominates learning"] },
         { k: "assessment", label: "k) Continuous Assessment", opts: ["Regular within classroom teaching", "At the end of class", "Only has home-work"] }
       ];
+
+      let subBody = "";
+      if (obsSub === "A") {
+        subBody = `
+          <div class="row g-3">
+            <div class="col-md-6"><label class="form-label small">Name of School</label><input class="form-control bg-light" value="${esc(school.name)}" readonly disabled></div>
+            <div class="col-md-3"><label class="form-label small">Class</label><input class="form-control" data-field="obsClass" value="${esc(a.obsClass || "")}" ${dis} placeholder="e.g., VII-A"></div>
+            <div class="col-md-3"><label class="form-label small">Duration of Observation</label><input class="form-control" data-field="obsDuration" value="${esc(a.obsDuration || "40 mins")}" ${dis}></div>
+            <div class="col-md-4"><label class="form-label small">Name of Teacher <span class="text-danger">*</span></label><input class="form-control" data-field="teacherName" value="${esc(a.teacherName || "")}" ${dis}></div>
+            <div class="col-md-4"><label class="form-label small">Subject Teacher Designation</label><input class="form-control" data-field="teacherDesignation" value="${esc(a.teacherDesignation || "")}" ${dis} placeholder="e.g., GT (Science) / PRT"></div>
+            <div class="col-md-4"><label class="form-label small">Subject <span class="text-danger">*</span></label><input class="form-control" data-field="subject" value="${esc(a.subject || "")}" ${dis}></div>
+            <div class="col-md-6"><label class="form-label small">Topic</label><input class="form-control" data-field="topic" value="${esc(a.topic || "")}" ${dis}></div>
+            <div class="col-md-6"><label class="form-label small">Date &amp; Time <span class="text-muted">(Read-only)</span></label><input class="form-control bg-light" value="${esc(readDateTime)}" readonly disabled></div>
+            <div class="col-md-6"><label class="form-label small">Name of Observer <span class="text-muted">(Read-only)</span></label><input class="form-control bg-light" value="${esc(visit.officerName)}" readonly disabled></div>
+            <div class="col-md-6"><label class="form-label small">Observer Designation <span class="text-muted">(Read-only)</span></label><input class="form-control bg-light" value="${esc(obsDesig)}" readonly disabled></div>
+          </div>`;
+      } else if (obsSub === "B") {
+        subBody = `
+          <div class="pdf-subcard">
+            <div class="pdf-subcard-head">Pre-Class Preparation (Brief talk with Subject Teacher)</div>
+            <div class="pdf-subcard-body row g-3">
+              <div class="col-md-4"><label class="form-label small">a) Number of students in the class</label><input type="number" class="form-control" data-field="obsStudentsCount" value="${esc(a.obsStudentsCount ?? "")}" ${dis}></div>
+              <div class="col-md-4"><label class="form-label small">b) Periods per week for the subject</label><input type="number" class="form-control" data-field="obsSubPeriods" value="${esc(a.obsSubPeriods ?? "")}" ${dis}></div>
+              <div class="col-md-4"><label class="form-label small">c) Teacher workload (periods/week)</label><input type="number" class="form-control" data-field="obsWorkload" value="${esc(a.obsWorkload ?? "")}" ${dis}></div>
+              <div class="col-md-4"><label class="form-label small">d) Writes Teacher Diary / Lesson Plan?</label><select class="form-select" data-field="obsDiary" ${dis}>${["","Yes","No"].map((o) => `<option ${a.obsDiary === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+              <div class="col-md-8"><label class="form-label small">Observer's Input (If any)</label><textarea class="form-control" rows="2" data-field="obsPrePrepInput" ${dis}>${esc(a.obsPrePrepInput || "")}</textarea></div>
+            </div>
+          </div>
+          <div class="pdf-subcard mb-0">
+            <div class="pdf-subcard-head">Pre-Class Observation</div>
+            <div class="pdf-subcard-body row g-3">
+              <div class="col-md-6"><label class="form-label small">a) Lesson Plan well-structured with logical sequencing?</label><select class="form-select" data-field="lessonPlan" ${dis}>${["","Adequate","Some gaps in sequencing","Inadequate"].map((o) => `<option ${a.lessonPlan === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+              <div class="col-md-6"><label class="form-label small">b) Learning Objective clear &amp; aligned with LO?</label><select class="form-select" data-field="loAligned" data-live-refresh="1" ${dis}>${["","Yes","Partially aligned","No"].map((o) => `<option ${a.loAligned === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+              <div class="col-md-6"><label class="form-label small">c) Content preparation accurate &amp; contextualised?</label><select class="form-select" data-field="obsContentPrep" ${dis}>${["","Yes","Significant gaps","No"].map((o) => `<option ${a.obsContentPrep === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+              <div class="col-md-6"><label class="form-label small">d) Teacher fully prepared for the class?</label><select class="form-select" data-field="obsReadiness" ${dis}>${["","Yes","Some preparation incomplete","No"].map((o) => `<option ${a.obsReadiness === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+              <div class="col-12"><label class="form-label small">Observer's Input (If any)</label><textarea class="form-control" rows="2" data-field="obsPreObsInput" ${dis}>${esc(a.obsPreObsInput || "")}</textarea></div>
+            </div>
+          </div>`;
+      } else if (obsSub === "C") {
+        subBody = `<div class="row g-3">${pedFields.map((pf) => `<div class="col-12"><fieldset><legend class="form-label small mb-1">${esc(pf.label)}</legend><div class="rating-group">${pf.opts.map((opt) => `<label class="rating-option"><input type="radio" name="ped_${pf.k}" value="${esc(opt)}" data-field="${pf.k}" ${a[pf.k] === opt ? "checked" : ""} ${dis}><span>${esc(opt)}</span></label>`).join("")}</div></fieldset></div>`).join("")}</div>`;
+      } else {
+        subBody = `
+          <div class="row g-3">
+            <div class="col-md-6"><label class="form-label small">a) Strength</label><textarea class="form-control" rows="4" data-field="obsStrength" ${dis}>${esc(a.obsStrength || "")}</textarea></div>
+            <div class="col-md-6"><label class="form-label small">b) Weakness</label><textarea class="form-control" rows="4" data-field="obsWeakness" ${dis}>${esc(a.obsWeakness || "")}</textarea></div>
+            <div class="col-12"><label class="form-label small">c) Any other suggestions / areas for further improvements</label><textarea class="form-control" rows="3" data-field="obsSuggestions" ${dis}>${esc(a.obsSuggestions || "")}</textarea></div>
+          </div>`;
+      }
+
       return `
-        <h2 class="h5 fw-bold mb-1">Classroom Observation Tool (Sections A–D)</h2>
-        <div class="row g-3 mb-3 mt-1">
-          <div class="col-md-4"><label class="form-label small">Subject Teacher Name <span class="text-danger">*</span></label><input class="form-control" data-field="teacherName" value="${esc(a.teacherName || "")}" ${dis}></div>
-          <div class="col-md-4"><label class="form-label small">Subject <span class="text-danger">*</span></label><input class="form-control" data-field="subject" value="${esc(a.subject || "")}" ${dis}></div>
-          <div class="col-md-2"><label class="form-label small">Class</label><input class="form-control" data-field="obsClass" value="${esc(a.obsClass || "")}" ${dis}></div>
-          <div class="col-md-2"><label class="form-label small">Duration</label><input class="form-control" data-field="obsDuration" value="${esc(a.obsDuration || "40 mins")}" ${dis}></div>
-          <div class="col-md-6"><label class="form-label small">Topic Observed</label><input class="form-control" data-field="topic" value="${esc(a.topic || "")}" ${dis}></div>
-          <div class="col-md-3"><label class="form-label small">Lesson Plan</label><select class="form-select" data-field="lessonPlan" ${dis}>${["","Adequate","Some gaps in sequencing","Inadequate"].map((o) => `<option ${a.lessonPlan === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-3"><label class="form-label small">Aligned w/ LO?</label><select class="form-select" data-field="loAligned" data-live-refresh="1" ${dis}>${["","Yes","Partially aligned","No"].map((o) => `<option ${a.loAligned === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+        <h2 class="h5 fw-bold mb-2">Classroom Observation Tool</h2>
+        <div class="obs-subtabs" role="tablist" aria-label="Classroom Observation sections">
+          <button type="button" class="obs-subtab ${obsSub === "A" ? "active" : ""}" data-obs-sub="A">A. Basic Information</button>
+          <button type="button" class="obs-subtab ${obsSub === "B" ? "active" : ""}" data-obs-sub="B">B. Pre-Class Preparation</button>
+          <button type="button" class="obs-subtab ${obsSub === "C" ? "active" : ""}" data-obs-sub="C">C. Classroom Pedagogy</button>
+          <button type="button" class="obs-subtab ${obsSub === "D" ? "active" : ""}" data-obs-sub="D">D. Post Classroom Discussion</button>
         </div>
-        <div class="row g-3 mb-3">${pedFields.map((pf) => `<div class="col-12"><fieldset><legend class="form-label small mb-1">${esc(pf.label)}</legend><div class="rating-group">${pf.opts.map((opt) => `<label class="rating-option"><input type="radio" name="ped_${pf.k}" value="${esc(opt)}" data-field="${pf.k}" ${a[pf.k] === opt ? "checked" : ""} ${dis}><span>${esc(opt)}</span></label>`).join("")}</div></fieldset></div>`).join("")}</div>
-        <div class="border-top pt-3 row g-3">
-          <div class="col-md-4"><label class="form-label small">D.a) Strength</label><textarea class="form-control" rows="3" data-field="obsStrength" ${dis}>${esc(a.obsStrength || "")}</textarea></div>
-          <div class="col-md-4"><label class="form-label small">D.b) Weakness / Improvement</label><textarea class="form-control" rows="3" data-field="obsWeakness" ${dis}>${esc(a.obsWeakness || "")}</textarea></div>
-          <div class="col-md-4"><label class="form-label small">D.c) Suggestions</label><textarea class="form-control" rows="3" data-field="obsSuggestions" ${dis}>${esc(a.obsSuggestions || "")}</textarea></div>
-        </div>`;
+        ${subBody}`;
     }
     return `
       <h2 class="h5 fw-bold mb-1">Summary, Site Photos &amp; Submit</h2>
@@ -2011,7 +2181,7 @@
           <div>Name of School: <span class="pf-val">${esc(school.name)}</span></div>
           <div>Class: ${fv(a.obsClass, "80px")}</div>
           <div>Name of Teacher: ${fv(a.teacherName, "150px")}</div>
-          <div>Designation: ${fv("", "130px")}</div>
+          <div>Designation: ${fv(a.teacherDesignation, "130px")}</div>
           <div>Subject: ${fv(a.subject, "130px")}</div>
           <div>Topic: ${fv(a.topic, "150px")}</div>
           <div>Date &amp; Time: <span class="pf-val">${esc(fmtDate(visit.scheduledDate))}</span> ${filled && visit.checkInTime ? `(${esc(visit.checkInTime)})` : ""}</div>
@@ -2021,11 +2191,11 @@
         </div>
 
         <div class="pf-sec-head">B. PRE-CLASS PREPARATION: (A brief talk/chat before class with Subject Teacher)</div>
-        <div class="pf-line-field">a) Number of students in the class: ${fv("", "100px")}</div>
-        <div class="pf-line-field">b) Number of periods per week for the subject: ${fv("", "100px")} &nbsp;&nbsp; c) Workload of the teacher (Total teaching periods per week): ${fv("", "100px")}</div>
-        <div class="pf-line-field">d) Whether the teacher writes Teacher Diary or prepares Lesson Plan? ${yn("")}</div>
+        <div class="pf-line-field">a) Number of students in the class: ${fv(a.obsStudentsCount, "100px")}</div>
+        <div class="pf-line-field">b) Number of periods per week for the subject: ${fv(a.obsSubPeriods, "100px")} &nbsp;&nbsp; c) Workload of the teacher (Total teaching periods per week): ${fv(a.obsWorkload, "100px")}</div>
+        <div class="pf-line-field">d) Whether the teacher writes Teacher Diary or prepares Lesson Plan? ${yn(a.obsDiary)}</div>
         <div class="pf-line-field">Observer's Input (If any):</div>
-        <div class="pf-box-text"></div>
+        <div class="pf-box-text">${filled ? esc(a.obsPrePrepInput || "") : ""}</div>
 
         <div class="pf-sec-head">PRE-CLASS OBSERVATION:</div>
         <table class="pf-table">
@@ -2040,16 +2210,16 @@
             </tr>
             <tr>
               <td>c) Whether the Content preparation is accurate, relevant and appropriately contextualised?</td>
-              <td>${optsRow(["Yes", "Significant gaps", "No"], "")}</td>
+              <td>${optsRow(["Yes", "Significant gaps", "No"], a.obsContentPrep)}</td>
             </tr>
             <tr>
               <td>d) Whether the teacher is fully prepared for the class (readiness for classroom)?</td>
-              <td>${optsRow(["Yes", "Some preparation incomplete", "No"], "")}</td>
+              <td>${optsRow(["Yes", "Some preparation incomplete", "No"], a.obsReadiness)}</td>
             </tr>
           </tbody>
         </table>
         <div class="pf-line-field">Observer's Input (If any):</div>
-        <div class="pf-box-text"></div>
+        <div class="pf-box-text">${filled ? esc(a.obsPreObsInput || "") : ""}</div>
       </div>
 
       <!-- PAGE 2: PDF Page 7 — Classroom Pedagogy (C) & Post Discussion (D a–b) -->
@@ -2379,16 +2549,16 @@
         </div>
         ${can("att", "create") && !isArchiveYear() ? `<button class="btn btn-success btn-sm" id="btnNewAtt"><i class="bi bi-plus-circle me-1"></i> Assign Action</button>` : ""}
       </div>
+      <div class="emmis-filter-bar mb-3"><div class="row g-2">
+        <div class="col-sm-6 col-md-4"><label class="form-label small mb-1" for="afStatus">Status</label><select id="afStatus" class="form-select"><option value="all">All</option>${["Overdue (ANTR)","Pending","In Progress","Closed"].map((x) => `<option ${state.attFilter.status === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+        <div class="col-sm-6 col-md-4"><label class="form-label small mb-1" for="afType">Type</label><select id="afType" class="form-select"><option value="all">All</option><option value="mismatch" ${state.attFilter.type === "mismatch" ? "selected" : ""}>Data Mismatch</option><option value="ground" ${state.attFilter.type === "ground" ? "selected" : ""}>Visit Findings</option></select></div>
+      </div></div>
       <div class="row g-2 mb-3">
         <div class="col-6 col-md-3"><div class="kpi-tile kpi-red py-2 px-3"><div><div class="kpi-label">Overdue</div><div class="kpi-value fs-4">${allYear.filter((a) => a.status === "Overdue (ANTR)").length}</div></div></div></div>
         <div class="col-6 col-md-3"><div class="kpi-tile kpi-yellow py-2 px-3"><div><div class="kpi-label">Data Mismatches</div><div class="kpi-value fs-4">${allYear.filter((a) => a.isMismatch && a.status !== "Closed").length}</div></div></div></div>
         <div class="col-6 col-md-3"><div class="kpi-tile kpi-info py-2 px-3"><div><div class="kpi-label">In Progress</div><div class="kpi-value fs-4">${allYear.filter((a) => a.status === "Pending" || a.status === "In Progress").length}</div></div></div></div>
         <div class="col-6 col-md-3"><div class="kpi-tile kpi-green py-2 px-3"><div><div class="kpi-label">Closed</div><div class="kpi-value fs-4">${allYear.filter((a) => a.status === "Closed").length}</div></div></div></div>
       </div>
-      <div class="emmis-filter-bar mb-3"><div class="row g-2">
-        <div class="col-sm-6 col-md-4"><label class="form-label small mb-1" for="afStatus">Status</label><select id="afStatus" class="form-select"><option value="all">All</option>${["Overdue (ANTR)","Pending","In Progress","Closed"].map((x) => `<option ${state.attFilter.status === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
-        <div class="col-sm-6 col-md-4"><label class="form-label small mb-1" for="afType">Type</label><select id="afType" class="form-select"><option value="all">All</option><option value="mismatch" ${state.attFilter.type === "mismatch" ? "selected" : ""}>Data Mismatch</option><option value="ground" ${state.attFilter.type === "ground" ? "selected" : ""}>Visit Findings</option></select></div>
-      </div></div>
       <div class="emmis-card"><div tabindex="0" role="region" aria-label="Action points" class="table-wrapper stack-on-mobile">
         <table>
           <thead><tr><th>ID &amp; School</th><th>Issue &amp; Action</th><th>Responsible &amp; Due</th><th>Status</th><th>Actions</th></tr></thead>

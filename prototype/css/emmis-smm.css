@@ -887,6 +887,13 @@ body.is-embedded .hide-when-embedded {
   font-weight: 600;
 }
 
+.step-pill.req-done {
+  background: #f3effc;
+  border-color: #7c5ce0;
+  color: #5b3cc4;
+  font-weight: 600;
+}
+
 .step-pill.partial {
   background: var(--tl-yellow-bg);
   border-color: #f5a623;
@@ -906,6 +913,82 @@ body.is-embedded .hide-when-embedded {
   color: #fff;
   font-weight: 600;
   box-shadow: 0 0 0 2px rgba(52, 108, 176, 0.22);
+}
+
+.step-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.9rem;
+  font-size: 0.72rem;
+  color: #475569;
+  margin-bottom: 0.45rem;
+  padding: 0.35rem 0.65rem;
+  background: #fff;
+  border: 1px solid var(--emmis-border);
+  border-radius: 3px;
+}
+
+.step-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+}
+
+/* Sub-section tabs inside Classroom Observation Tool (A–D) */
+.obs-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  border-bottom: 2px solid var(--emmis-border);
+  padding-bottom: 0.55rem;
+  margin-bottom: 1rem;
+}
+
+.obs-subtab {
+  background: #f4f6f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 3px;
+  padding: 0.38rem 0.78rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #374151;
+  cursor: pointer;
+  min-block-size: 34px;
+  transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.obs-subtab:hover {
+  border-color: var(--emmis-table-head);
+  color: var(--emmis-primary-deep);
+}
+
+.obs-subtab.active {
+  background: var(--emmis-table-head);
+  border-color: var(--emmis-table-head);
+  color: #fff;
+}
+
+.pdf-subcard {
+  border: 1px solid var(--emmis-border);
+  border-radius: 3px;
+  background: #fff;
+  margin-bottom: 0.85rem;
+}
+
+.pdf-subcard-head {
+  background: #f2f5fa;
+  border-bottom: 1px solid var(--emmis-border);
+  padding: 0.45rem 0.78rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--emmis-primary-deep);
+}
+
+.pdf-subcard-body {
+  padding: 0.75rem 0.85rem;
 }
 
 .prefill-box {
