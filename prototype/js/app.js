@@ -1587,6 +1587,29 @@
     return ``;
   }
 
+  const OBS_SUB_META = [
+    { key: "A", label: "A. Basic Information" },
+    { key: "B", label: "B. Pre-Class Preparation" },
+    { key: "C", label: "C. Classroom Pedagogy" },
+    { key: "D", label: "D. Post Classroom Discussion" }
+  ];
+
+  function getObsSubCompletionStatus(subKey, visit) {
+    const a = visit.answers || {};
+    const statusFromKeys = (allKeys, reqKeys = []) => {
+      const filledCount = allKeys.filter((k) => isFilled(a[k])).length;
+      if (filledCount === 0) return "empty";
+      if (filledCount >= allKeys.length) return "done";
+      if (reqKeys.length > 0 && reqKeys.every((k) => isFilled(a[k]))) return "req-done";
+      return "partial";
+    };
+    if (subKey === "A") return statusFromKeys(["obsClass", "obsDuration", "teacherName", "teacherDesignation", "subject", "topic"], ["teacherName", "subject"]);
+    if (subKey === "B") return statusFromKeys(["obsStudentsCount", "obsSubPeriods", "obsWorkload", "obsDiary", "obsPrePrepInput", "lessonPlan", "loAligned", "obsContentPrep", "obsReadiness", "obsPreObsInput"], []);
+    if (subKey === "C") return statusFromKeys(["intro", "clarity", "subjectCmd", "questioning", "interaction", "participation", "teachingAid", "timeMgmt", "diffInstr", "autonomy", "assessment"], []);
+    if (subKey === "D") return statusFromKeys(["obsStrength", "obsWeakness", "obsSuggestions"], []);
+    return "empty";
+  }
+
   function renderSurvey(root) {
     const allowed = scopedVisits();
     let visit = getVisit(state.activeVisitId);
@@ -1638,7 +1661,7 @@
               <li>
                 <button type="button" class="dropdown-item py-2 small" id="btnPrintFilled">
                   <div class="fw-semibold"><i class="bi bi-file-earmark-check text-success me-1"></i> Print Filled Form</div>
-                  <div class="text-muted" style="font-size:.71rem;">All PDF pages with entered details</div>
+                  <div class="text-muted" style="font-size:.71rem;">All pages with entered details</div>
                 </button>
               </li>
               <li>
@@ -1684,19 +1707,18 @@
               : (!readOnly ? `<button type="button" class="btn btn-sm btn-success" id="btnSubmitSurvey"><i class="bi bi-send-check me-1"></i> Submit Report</button>` : "")}
           </div>
         </div>
-      </div>`}
-
-      ${isSubmitted ? `<div class="emmis-card p-3 p-md-4"><h2 class="h6 fw-bold mb-3">Signatures</h2><div class="row g-3 text-center small">
-        <div class="col-4"><div class="border-top pt-2 mt-4"><strong>Observer</strong><br>${esc(visit.officerName)}</div></div>
-        <div class="col-4"><div class="border-top pt-2 mt-4"><strong>Subject Teacher</strong><br>${esc(a.teacherName || "-")}</div></div>
-        <div class="col-4"><div class="border-top pt-2 mt-4"><strong>Head of Institution</strong><br>${esc(school.hoi)}</div></div>
-      </div></div>` : ""}`;
+      </div>`}`;
 
     // Restore horizontal scroll position on step-tracker pill bar (keep it still until user scrolls!)
     const strip = byId("wizardStepStrip");
     if (strip) {
       strip.scrollLeft = savedPillScroll;
       strip.addEventListener("scroll", () => { state.wizardPillScrollLeft = strip.scrollLeft; }, { passive: true });
+    }
+    const obsStrip = byId("obsSubStrip");
+    if (obsStrip) {
+      obsStrip.scrollLeft = state.obsSubScrollLeft || 0;
+      obsStrip.addEventListener("scroll", () => { state.obsSubScrollLeft = obsStrip.scrollLeft; }, { passive: true });
     }
 
     byId("btnPrintFilled").onclick = () => printOfficialForm(visit, school, "filled");
@@ -1743,14 +1765,26 @@
 
   function refreshWizardPillColors(visit) {
     const strip = byId("wizardStepStrip");
-    if (!strip) return;
-    strip.querySelectorAll("[data-step]").forEach((btn) => {
-      const idx = Number(btn.dataset.step);
-      const comp = getStepCompletionStatus(idx, visit);
-      const isActive = idx === state.activeWizardStep;
-      btn.className = `step-pill ${comp} ${isActive ? "active" : ""}`;
-      btn.innerHTML = `${stepPillIcon(comp)}<span>${esc(WIZARD_STEPS[idx].label)}</span>`;
-    });
+    if (strip) {
+      strip.querySelectorAll("[data-step]").forEach((btn) => {
+        const idx = Number(btn.dataset.step);
+        const comp = getStepCompletionStatus(idx, visit);
+        const isActive = idx === state.activeWizardStep;
+        btn.className = `step-pill ${comp} ${isActive ? "active" : ""}`;
+        btn.innerHTML = `${stepPillIcon(comp)}<span>${esc(WIZARD_STEPS[idx].label)}</span>`;
+      });
+    }
+    const obsStrip = byId("obsSubStrip");
+    if (obsStrip) {
+      const obsSub = state.activeObsSub || "A";
+      obsStrip.querySelectorAll("[data-obs-sub]").forEach((btn) => {
+        const meta = OBS_SUB_META.find((m) => m.key === btn.dataset.obsSub);
+        const comp = getObsSubCompletionStatus(btn.dataset.obsSub, visit);
+        const isActive = btn.dataset.obsSub === obsSub;
+        btn.className = `obs-subtab ${comp} ${isActive ? "active" : ""}`;
+        btn.innerHTML = `${stepPillIcon(comp)}<span>${esc(meta ? meta.label : btn.dataset.obsSub)}</span>`;
+      });
+    }
   }
 
   function renderWizardStepContent(stepIdx, visit, school, a, readOnly, tlLive, pendingItems) {
@@ -2029,11 +2063,12 @@
 
       return `
         <h2 class="h5 fw-bold mb-2">Classroom Observation Tool</h2>
-        <div class="obs-subtabs" role="tablist" aria-label="Classroom Observation sections">
-          <button type="button" class="obs-subtab ${obsSub === "A" ? "active" : ""}" data-obs-sub="A">A. Basic Information</button>
-          <button type="button" class="obs-subtab ${obsSub === "B" ? "active" : ""}" data-obs-sub="B">B. Pre-Class Preparation</button>
-          <button type="button" class="obs-subtab ${obsSub === "C" ? "active" : ""}" data-obs-sub="C">C. Classroom Pedagogy</button>
-          <button type="button" class="obs-subtab ${obsSub === "D" ? "active" : ""}" data-obs-sub="D">D. Post Classroom Discussion</button>
+        <div class="obs-subtabs" id="obsSubStrip" role="tablist" aria-label="Classroom Observation sections">
+          ${OBS_SUB_META.map((m) => {
+            const comp = getObsSubCompletionStatus(m.key, visit);
+            const isAct = obsSub === m.key;
+            return `<button type="button" class="obs-subtab ${comp} ${isAct ? "active" : ""}" data-obs-sub="${m.key}">${stepPillIcon(comp)}<span>${esc(m.label)}</span></button>`;
+          }).join("")}
         </div>
         ${subBody}`;
     }
@@ -2297,7 +2332,7 @@
           </tbody>
         </table>
         <div class="pf-line-field">iii) Whether any instances of habitual unauthorized absence or irregular attendance of teachers/staff were observed? If yes, what administrative steps have been taken by HoI/Incharge?</div>
-        <div class="pf-box-text"></div>
+        <div class="pf-box-text">${filled ? esc(a.staffAbsenceNote || "") : ""}</div>
 
         <div class="pf-sec-head">3. Teacher-Guardian System Implementation:</div>
         <table class="pf-table">
@@ -2317,9 +2352,13 @@
           </tbody>
         </table>
         <div class="pf-line-field">i) Has school identified any irregular students? If yes, what initiative has been taken?</div>
-        <div class="pf-box-text" style="min-height:28pt;"></div>
+        <div class="pf-box-text" style="min-height:24pt;">${filled ? esc(a.irregularInitiative || "") : ""}</div>
         <div class="pf-line-field">ii) Has the school/teacher taken any initiatives to increase enrolment?</div>
-        <div class="pf-box-text" style="min-height:28pt;"></div>
+        <div class="pf-box-text" style="min-height:20pt;">${filled ? esc(a.enrolmentInitiative || "") : ""}</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:7%;">Sl. No.</th><th>Initiative taken by the school/teacher</th><th>Observation</th><th>Suggestions</th></tr></thead>
+          <tbody>${blankRows(2, 4)}</tbody>
+        </table>
 
         <div class="pf-sec-head">5. Dropout Tracking &amp; Direct Admissions:</div>
         <div class="pf-line-field">i) Any Drop outs (last year / current year)? If yes, give details.</div>
@@ -2341,7 +2380,7 @@
           <tbody><tr><td style="height:26pt;">Constituted?</td><td>${yn(a.smcRte)}</td><td>${yn("")}</td><td></td><td></td><td></td></tr></tbody>
         </table>
         <div class="pf-line-field">i) Do the representation members of SMC/SMDC comply with RTE guidelines? ${yn(a.smcRte)}</div>
-        <div class="pf-line-field">ii) How often are their meetings conducted? ${fv("", "180px")}</div>
+        <div class="pf-line-field">ii) How often are their meetings conducted? ${fv(a.smcFreq, "180px")}</div>
         <div class="pf-line-field">iii) Do they actively participate in school administrative / developmental tasks? ${yn("")}</div>
       </div>
 
@@ -2419,25 +2458,26 @@
           <tbody>${blankRows(3, 4)}</tbody>
         </table>
 
-        <div class="pf-line-field"><strong>14.</strong> Utilization of grants received from Samagra Shiksha: ${fv("", "320px")}</div>
+        <div class="pf-line-field"><strong>14.</strong> In what manner the school is utilizing the grants received from Samagra Shiksha? ${fv(a.grantUtil, "260px")}</div>
         <div class="pf-line-field"><strong>15.</strong> Does school prepare School Development Plan (SDP)? ${yn(a.sdpPrepared)}</div>
-        <div class="pf-line-field"><strong>16.</strong> Is SMC/SMDC involved in drafting the SDP? ${yn("")}</div>
-        <div class="pf-line-field"><strong>17.</strong> Any community members, NGOs, or CSR Programmes extended help? If yes, specify: ${fv("", "220px")}</div>
-        <div class="pf-line-field"><strong>18.</strong> Has the school uploaded contributions in the Vidhyanjali Portal? ${yn(a.vidyanjaliUploaded)}</div>
+        <div class="pf-line-field"><strong>16.</strong> Does SMC/SMDC involve in drafting the SDP? ${yn("")}</div>
+        <div class="pf-line-field"><strong>17.</strong> Have any other community members, NGOs, or CSR Programmes extended any help to school? ${fv(a.csrSupport, "200px")}</div>
+        <div class="pf-line-field"><strong>18.</strong> Has the school uploaded the contributions in the Vidhyanjali Portal? ${yn(a.vidyanjaliUploaded)}</div>
 
         <div class="pf-sec-head">19. Government Scholarships &amp; Incentive Programs Awareness &amp; Coverage:</div>
         <table class="pf-table">
-          <thead><tr><th style="width:7%;">Sl.</th><th>Programme</th><th>No. of Beneficiaries</th><th>Material / Grant Distributed</th></tr></thead>
+          <thead><tr><th style="width:6%;">Sl.</th><th>Programmes</th><th style="width:18%;">Applicable Classes</th><th style="width:16%;">No. of Beneficiaries</th><th style="width:22%;">Material / Grant Distributed</th></tr></thead>
           <tbody>
-            ${["HCM Merit Scholarship","Prerna Merit Scholarship","NMMS Scholarship","Eco Club","Exposure Tour","Kala Utsav","Inspire & Manak Award","Any other Schemes"].map((p, i) => `<tr><td style="text-align:center;">${i + 1}</td><td>${esc(p)}</td><td></td><td></td></tr>`).join("")}
+            ${["HCM Merit Scholarship","Prerna Merit Scholarship","Exposure Tour","Kala Utsav","NMMS Scholarship","Inspire & Manak Award","Any other Schemes"].map((p, i) => `<tr><td style="text-align:center;">${i + 1}</td><td>${esc(p)}</td><td></td><td></td><td></td></tr>`).join("")}
           </tbody>
         </table>
 
         <div class="pf-sec-head">20. Co-Curricular Clubs &amp; Students Activities (Yes / No):</div>
         <table class="pf-table">
           <tbody>
-            <tr><td>NSS / NCC Unit: ${yn("")}</td><td>Nasha Mukt Club: ${yn("")}</td><td>Prahari Club: ${yn("")}</td><td>Regular Yoga sessions: ${yn("")}</td></tr>
-            <tr><td>School Safety Club: ${yn("")}</td><td>Health &amp; Wellness Club: ${yn("")}</td><td>Red Ribbon Club: ${yn("")}</td><td>Any other Club: ${fv("", "70px")}</td></tr>
+            <tr><td>Eco Club: ${yn("")}</td><td>NSS / NCC Unit: ${yn("")}</td><td>Nasha Mukt Club: ${yn("")}</td></tr>
+            <tr><td>Prahari Club: ${yn("")}</td><td>Regular Yoga sessions: ${yn("")}</td><td>School Safety Club: ${yn("")}</td></tr>
+            <tr><td>Health &amp; Wellness Club: ${yn("")}</td><td>Red Ribbon Club: ${yn("")}</td><td>Any other Club: ${fv("", "70px")}</td></tr>
           </tbody>
         </table>
       </div>

@@ -937,24 +937,32 @@ body.is-embedded .hide-when-embedded {
   vertical-align: middle;
 }
 
-/* Sub-section tabs inside Classroom Observation Tool (A–D) */
+/* Sub-section tabs inside Classroom Observation Tool (A–D) — single horizontal scrollable row on mobile */
 .obs-subtabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  border-bottom: 2px solid var(--emmis-border);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 0.45rem;
+  border-bottom: 1px solid var(--emmis-border);
   padding-bottom: 0.55rem;
   margin-bottom: 1rem;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
 }
 
 .obs-subtab {
-  background: #f4f6f9;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+  background: #f8fafc;
   border: 1px solid #cbd5e1;
-  border-radius: 3px;
-  padding: 0.38rem 0.78rem;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: #374151;
+  border-radius: 999px;
+  padding: 0.36rem 0.78rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #4b5563;
   cursor: pointer;
   min-block-size: 34px;
   transition: background-color 0.12s, color 0.12s, border-color 0.12s;
@@ -965,10 +973,39 @@ body.is-embedded .hide-when-embedded {
   color: var(--emmis-primary-deep);
 }
 
+.obs-subtab.done {
+  background: var(--tl-green-bg);
+  border-color: #6bbd19;
+  color: var(--tl-green);
+  font-weight: 600;
+}
+
+.obs-subtab.req-done {
+  background: #f3effc;
+  border-color: #7c5ce0;
+  color: #5b3cc4;
+  font-weight: 600;
+}
+
+.obs-subtab.partial {
+  background: var(--tl-yellow-bg);
+  border-color: #f5a623;
+  color: var(--tl-yellow);
+  font-weight: 600;
+}
+
+.obs-subtab.empty {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #4b5563;
+}
+
 .obs-subtab.active {
-  background: var(--emmis-table-head);
-  border-color: var(--emmis-table-head);
+  background: var(--emmis-primary);
+  border-color: var(--emmis-primary);
   color: #fff;
+  font-weight: 600;
+  box-shadow: 0 0 0 2px rgba(52, 108, 176, 0.22);
 }
 
 .pdf-subcard {
