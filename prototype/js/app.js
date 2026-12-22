@@ -1516,17 +1516,50 @@
   }
 
   // --------------------------------------------------------------------------
-  // SURVEY WIZARD
+  // SURVEY WIZARD (8 Steps: Classroom Observation right before Final Submit)
   // --------------------------------------------------------------------------
   const WIZARD_STEPS = [
     { id: "prep", label: "1. Pre-Visit & Check-In" },
-    { id: "obs", label: "2. Classroom Observation" },
-    { id: "staff", label: "3. Staff & Enrolment (Sec 1–6)" },
-    { id: "poshan", label: "4. PM POSHAN & EMMIS (Sec 7–8)" },
-    { id: "infra", label: "5. Infra & Safety (Sec 9)" },
-    { id: "policy", label: "6. Displays & Policy (Sec 10–20)" },
-    { id: "summary", label: "7. Notes, Photos & Submit" }
+    { id: "staff", label: "2. Staff & Enrolment (Sec 1–6)" },
+    { id: "poshan", label: "3. PM POSHAN & EMMIS (Sec 7–8)" },
+    { id: "infra", label: "4. Infra & Safety (Sec 9)" },
+    { id: "policy", label: "5. Displays & Policy (Sec 10–20)" },
+    { id: "teachers", label: "6. Teachers & HoI (Sec 21–22)" },
+    { id: "obs", label: "7. Classroom Observation" },
+    { id: "summary", label: "8. Notes, Photos & Submit" }
   ];
+
+  function isFilled(v) {
+    return v !== undefined && v !== null && String(v).trim() !== "";
+  }
+
+  function getStepCompletionStatus(stepIdx, visit) {
+    const a = visit.answers || {};
+    const statusFromKeys = (keys) => {
+      const filledCount = keys.filter((k) => isFilled(a[k])).length;
+      if (filledCount === 0) return "empty";
+      if (filledCount >= keys.length) return "done";
+      return "partial";
+    };
+    switch (stepIdx) {
+      case 0: return visit.checkedIn ? "done" : "empty";
+      case 1: return statusFromKeys(["teachersActual", "nonTeachingActual", "enrollmentActual", "attendanceActual", "teacherGuardian", "smcRte"]);
+      case 2: return statusFromKeys(["kitchenShed", "mealAsMenu", "mealQuality", "tithiBhojCount", "emmisAttTally", "emmisStaffUpgraded"]);
+      case 3: return statusFromKeys(["fireExtinguishersActual", "drinkingWaterActual", "cwsnToiletActual", "computersActual", "sanitaryMachine", "firstAid"]);
+      case 4: return statusFromKeys(["wallLOChart", "wallEmergencyPlan", "wallManoDarpan", "tofeiFollowed", "pocsoAwareness", "fireDrillDone", "cpd50Hours", "sdpPrepared", "vidyanjaliUploaded"]);
+      case 5: return statusFromKeys(["teachersLessonPlans", "teacherInnovative", "flnActivities", "hoiAcademic", "hoiManpower", "hoiInfra"]);
+      case 6: return statusFromKeys(["teacherName", "subject", "obsClass", "topic", "lessonPlan", "loAligned", "intro", "clarity", "questioning", "interaction", "participation", "teachingAid", "timeMgmt", "assessment", "obsStrength", "obsWeakness", "obsSuggestions"]);
+      case 7: {
+        const hasPhoto = (visit.photos || []).length > 0;
+        const hasNote = isFilled(a.hoiRemarks);
+        const blockers = getSubmitBlockers(visit);
+        if (visit.status === "Submitted" || (blockers.length === 0 && hasPhoto && hasNote)) return "done";
+        if (hasPhoto || hasNote) return "partial";
+        return "empty";
+      }
+      default: return "empty";
+    }
+  }
 
   function renderSurvey(root) {
     const allowed = scopedVisits();
@@ -1537,6 +1570,11 @@
     }
     if (!visit) { root.innerHTML = `<div class="emmis-card p-4 text-center text-muted">No visits available for ${esc(state.selectedYear)}.</div>`; return; }
 
+    // Preserve horizontal scroll position of step pills across re-renders
+    const prevStrip = root.querySelector(".step-tracker");
+    const savedPillScroll = prevStrip ? prevStrip.scrollLeft : (state.wizardPillScrollLeft || 0);
+    state.wizardPillScrollLeft = savedPillScroll;
+
     const school = getSchool(visit.schoolCode);
     const a = visit.answers || (visit.answers = {});
     const isSubmitted = visit.status === "Submitted";
@@ -1544,9 +1582,13 @@
     const readOnly = isSubmitted || isFutureVisit || isArchiveYear() || (!can("visits", "edit") && !can("visits", "create"));
     const tlLive = computeTrafficLight(visit, school);
     const pendingItems = getSubmitBlockers(visit);
+    const isFirstStep = state.activeWizardStep === 0;
+    const isLastStep = state.activeWizardStep === WIZARD_STEPS.length - 1;
+    const nextLabel = (readOnly || isFirstStep) ? "Next" : "Save &amp; Next";
 
     root.innerHTML = `
       ${isFutureVisit ? `<div class="alert alert-info py-2 px-3 small mb-3"><i class="bi bi-calendar-event me-1"></i><strong>Upcoming Visit (${esc(fmtDate(visit.scheduledDate))}):</strong> Surveys can only be conducted on or after the scheduled date (till today: ${esc(fmtDate(TODAY))}).</div>` : ""}
+      ${readOnly && !isFutureVisit ? `<div class="alert alert-secondary py-2 px-3 small mb-3 d-flex align-items-center gap-2 no-print"><i class="bi bi-eye-fill"></i><strong>View-Only Mode:</strong> This visit record cannot be edited.</div>` : ""}
       <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div class="min-w-0">
           <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
@@ -1560,23 +1602,50 @@
           <select id="surveyVisitPicker" class="form-select form-select-sm" style="max-width:250px;" aria-label="Switch visit">
             ${allowed.map((v) => `<option value="${v.id}" ${v.id === visit.id ? "selected" : ""}>${esc(fmtDate(v.scheduledDate))} — ${esc(getSchool(v.schoolCode)?.name || "")}</option>`).join("")}
           </select>
-          <button class="btn btn-sm btn-outline-secondary" onclick="window.print()"><i class="bi bi-printer me-1"></i> Print</button>
+          <div class="dropdown">
+            <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+              <i class="bi bi-printer me-1"></i> Print
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow-sm" style="min-width: 245px;">
+              <li>
+                <button type="button" class="dropdown-item py-2 small" id="btnPrintFilled">
+                  <div class="fw-semibold"><i class="bi bi-file-earmark-check text-success me-1"></i> Print Filled Form</div>
+                  <div class="text-muted" style="font-size:.71rem;">All PDF pages with entered details</div>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="dropdown-item py-2 small" id="btnPrintBlank">
+                  <div class="fw-semibold"><i class="bi bi-file-earmark text-primary me-1"></i> Print Blank Form</div>
+                  <div class="text-muted" style="font-size:.71rem;">School info pre-filled, survey blank</div>
+                </button>
+              </li>
+            </ul>
+          </div>
         </div>
       </div>
 
-      <nav aria-label="Survey steps" class="step-tracker mb-3 no-print">
-        ${WIZARD_STEPS.map((st, idx) => `<button type="button" class="step-pill ${idx === state.activeWizardStep ? "active" : (idx < state.activeWizardStep ? "done" : "")}" data-step="${idx}" ${idx === state.activeWizardStep ? 'aria-current="step"' : ""}><span>${esc(st.label)}</span></button>`).join("")}
+      <nav aria-label="Survey steps" class="step-tracker mb-3 no-print" id="wizardStepStrip">
+        ${WIZARD_STEPS.map((st, idx) => {
+          const comp = getStepCompletionStatus(idx, visit);
+          const isActive = idx === state.activeWizardStep;
+          const icon = comp === "done"
+            ? `<i class="bi bi-check-circle-fill"></i>`
+            : comp === "partial"
+              ? `<i class="bi bi-dash-circle-fill"></i>`
+              : ``;
+          return `<button type="button" class="step-pill ${comp} ${isActive ? "active" : ""}" data-step="${idx}" ${isActive ? 'aria-current="step"' : ""}>${icon}<span>${esc(st.label)}</span></button>`;
+        }).join("")}
       </nav>
 
       <div class="emmis-card mb-3">
         <div class="p-3 p-md-4">${renderWizardStepContent(state.activeWizardStep, visit, school, a, readOnly, tlLive, pendingItems)}</div>
         <div class="survey-sticky-footer d-flex flex-wrap justify-content-between align-items-center gap-2 no-print">
-          <div class="small text-muted">${readOnly ? "Read-only" : "Draft saved automatically"}</div>
+          <div class="small text-muted">${readOnly ? "" : "Draft saved automatically"}</div>
           <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnPrevStep" ${state.activeWizardStep === 0 ? "disabled" : ""}><i class="bi bi-arrow-left me-1"></i> Previous</button>
+            ${!isFirstStep ? `<button type="button" class="btn btn-sm btn-outline-secondary" id="btnPrevStep"><i class="bi bi-arrow-left me-1"></i> Previous</button>` : ""}
             ${!readOnly ? `<button type="button" class="btn btn-sm btn-outline-success" id="btnOpenCamFromWizard"><i class="bi bi-camera me-1"></i> Photo</button>` : ""}
-            ${state.activeWizardStep < WIZARD_STEPS.length - 1
-              ? `<button type="button" class="btn btn-sm btn-primary" id="btnNextStep">${readOnly ? "Next" : "Save &amp; Next"} <i class="bi bi-arrow-right ms-1"></i></button>`
+            ${!isLastStep
+              ? `<button type="button" class="btn btn-sm btn-primary" id="btnNextStep">${nextLabel} <i class="bi bi-arrow-right ms-1"></i></button>`
               : (!readOnly ? `<button type="button" class="btn btn-sm btn-success" id="btnSubmitSurvey"><i class="bi bi-send-check me-1"></i> Submit Report</button>` : "")}
           </div>
         </div>
@@ -1588,9 +1657,20 @@
         <div class="col-4"><div class="border-top pt-2 mt-4"><strong>Head of Institution</strong><br>${esc(school.hoi)}</div></div>
       </div></div>` : ""}`;
 
-    byId("surveyVisitPicker").onchange = (e) => { state.activeVisitId = e.target.value; state.activeWizardStep = 0; renderSurvey(root); };
+    // Restore horizontal scroll position on step-tracker pill bar (keep it still until user scrolls!)
+    const strip = byId("wizardStepStrip");
+    if (strip) {
+      strip.scrollLeft = savedPillScroll;
+      strip.addEventListener("scroll", () => { state.wizardPillScrollLeft = strip.scrollLeft; }, { passive: true });
+    }
+
+    byId("btnPrintFilled").onclick = () => printOfficialForm(visit, school, "filled");
+    byId("btnPrintBlank").onclick = () => printOfficialForm(visit, school, "blank");
+
+    byId("surveyVisitPicker").onchange = (e) => { state.activeVisitId = e.target.value; state.activeWizardStep = 0; state.wizardPillScrollLeft = 0; renderSurvey(root); };
     root.querySelectorAll("[data-step]").forEach((b) => b.onclick = () => { state.activeWizardStep = Number(b.dataset.step); renderSurvey(root); });
-    byId("btnPrevStep").onclick = () => { if (state.activeWizardStep > 0) { state.activeWizardStep--; renderSurvey(root); } };
+    root.querySelectorAll("[data-jump-step]").forEach((b) => b.onclick = () => { state.activeWizardStep = Number(b.dataset.jumpStep); renderSurvey(root); window.scrollTo({ top: 0, behavior: "smooth" }); });
+    const prevBtn = byId("btnPrevStep"); if (prevBtn) prevBtn.onclick = () => { if (state.activeWizardStep > 0) { state.activeWizardStep--; renderSurvey(root); } };
     const nextBtn = byId("btnNextStep"); if (nextBtn) nextBtn.onclick = () => { state.activeWizardStep++; saveState(); renderSurvey(root); };
     const camBtn = byId("btnOpenCamFromWizard"); if (camBtn) camBtn.onclick = () => openCameraModal(visit);
     const subBtn = byId("btnSubmitSurvey"); if (subBtn) subBtn.onclick = () => handleSurveySubmit(visit, school, tlLive, pendingItems);
@@ -1603,6 +1683,7 @@
         visit.trafficLight = computeTrafficLight(visit, school).level;
         saveState();
         if (el.dataset.liveRefresh === "1") renderSurvey(root);
+        else refreshWizardPillColors(visit);
       };
       el.addEventListener("change", handler);
       if (el.tagName === "TEXTAREA" || el.type === "text") el.addEventListener("blur", handler);
@@ -1621,6 +1702,19 @@
           renderSurvey(root);
         }
       });
+    });
+  }
+
+  function refreshWizardPillColors(visit) {
+    const strip = byId("wizardStepStrip");
+    if (!strip) return;
+    strip.querySelectorAll("[data-step]").forEach((btn) => {
+      const idx = Number(btn.dataset.step);
+      const comp = getStepCompletionStatus(idx, visit);
+      const isActive = idx === state.activeWizardStep;
+      const icon = comp === "done" ? `<i class="bi bi-check-circle-fill"></i>` : comp === "partial" ? `<i class="bi bi-dash-circle-fill"></i>` : "";
+      btn.className = `step-pill ${comp} ${isActive ? "active" : ""}`;
+      btn.innerHTML = `${icon}<span>${esc(WIZARD_STEPS[idx].label)}</span>`;
     });
   }
 
@@ -1656,38 +1750,9 @@
         ${previousOpenATTs.length ? `<ul class="list-group">${previousOpenATTs.map((x) => `<li class="list-group-item d-flex flex-wrap justify-content-between gap-2 small"><div><span class="badge ${x.isMismatch ? "text-bg-warning" : "text-bg-danger"} me-1">${esc(x.session)}</span>${esc(x.issue)}</div><span class="text-muted">Due: ${esc(fmtDate(x.dueDate))}</span></li>`).join("")}</ul>` : `<div class="small text-success">No pending actions.</div>`}`;
     }
     if (stepIdx === 1) {
-      const pedFields = [
-        { k: "intro", label: "a) Lesson Introduction", opts: ["Engaging and connects prior knowledge", "Clear", "Basic"] },
-        { k: "clarity", label: "b) Clarity of Explanation", opts: ["Clear and Accurate", "Sometimes Clear", "Difficult to understand"] },
-        { k: "questioning", label: "d) Art of Questioning", opts: ["Higher order and probing questions", "Uses mostly recall questions", "Very limited questioning"] },
-        { k: "interaction", label: "e) Classroom Interaction", opts: ["Regular interaction (two-way)", "Some interaction", "Predominantly one-way"] },
-        { k: "participation", label: "f) Student Participation", opts: ["Majority participation", "Limited participation", "Passive Classroom"] },
-        { k: "teachingAid", label: "g) Use of Teaching Aids / ICT", opts: ["Appropriate Use", "Limited Use", "No use / Ineffective"] },
-        { k: "timeMgmt", label: "h) Classroom & Time Management", opts: ["Well managed", "Occasional disruption", "Poor Management"] },
-        { k: "assessment", label: "k) Continuous Assessment", opts: ["Regular with in classroom teaching", "At the end of class", "Only has home-work"] }
-      ];
-      return `
-        <h2 class="h5 fw-bold mb-1">Classroom Observation Tool (Sections A–D)</h2>
-        <div class="row g-3 mb-3 mt-1">
-          <div class="col-md-4"><label class="form-label small">Subject Teacher Name <span class="text-danger">*</span></label><input class="form-control" data-field="teacherName" value="${esc(a.teacherName || "")}" ${dis}></div>
-          <div class="col-md-4"><label class="form-label small">Subject <span class="text-danger">*</span></label><input class="form-control" data-field="subject" value="${esc(a.subject || "")}" ${dis}></div>
-          <div class="col-md-2"><label class="form-label small">Class</label><input class="form-control" data-field="obsClass" value="${esc(a.obsClass || "")}" ${dis}></div>
-          <div class="col-md-2"><label class="form-label small">Duration</label><input class="form-control" data-field="obsDuration" value="${esc(a.obsDuration || "40 mins")}" ${dis}></div>
-          <div class="col-md-6"><label class="form-label small">Topic Observed</label><input class="form-control" data-field="topic" value="${esc(a.topic || "")}" ${dis}></div>
-          <div class="col-md-3"><label class="form-label small">Lesson Plan</label><select class="form-select" data-field="lessonPlan" ${dis}>${["","Adequate","Some gaps in sequencing","Inadequate"].map((o) => `<option ${a.lessonPlan === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-          <div class="col-md-3"><label class="form-label small">Aligned w/ LO?</label><select class="form-select" data-field="loAligned" data-live-refresh="1" ${dis}>${["","Yes","Partially aligned","No"].map((o) => `<option ${a.loAligned === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
-        </div>
-        <div class="row g-3 mb-3">${pedFields.map((pf) => `<div class="col-12"><fieldset><legend class="form-label small mb-1">${esc(pf.label)}</legend><div class="rating-group">${pf.opts.map((opt) => `<label class="rating-option"><input type="radio" name="ped_${pf.k}" value="${esc(opt)}" data-field="${pf.k}" ${a[pf.k] === opt ? "checked" : ""} ${dis}><span>${esc(opt)}</span></label>`).join("")}</div></fieldset></div>`).join("")}</div>
-        <div class="border-top pt-3 row g-3">
-          <div class="col-md-4"><label class="form-label small">D.a) Strength</label><textarea class="form-control" rows="3" data-field="obsStrength" ${dis}>${esc(a.obsStrength || "")}</textarea></div>
-          <div class="col-md-4"><label class="form-label small">D.b) Area for Improvement</label><textarea class="form-control" rows="3" data-field="obsWeakness" ${dis}>${esc(a.obsWeakness || "")}</textarea></div>
-          <div class="col-md-4"><label class="form-label small">D.c) Suggestions</label><textarea class="form-control" rows="3" data-field="obsSuggestions" ${dis}>${esc(a.obsSuggestions || "")}</textarea></div>
-        </div>`;
-    }
-    if (stepIdx === 2) {
       const tMismatch = a.teachersActual !== undefined && a.teachersActual !== "" && Number(a.teachersActual) !== school.emmis.teachers;
       return `
-        <h2 class="h5 fw-bold mb-1">Staff, Enrolment &amp; Committees (Sections 1–6)</h2>
+        <h2 class="h5 fw-bold mb-1">Staff, Enrolment &amp; Committees (PDF Sections 1–6)</h2>
         <div class="row g-3 mt-1">
           <div class="col-md-6"><label class="form-label small">Teaching Staff (Actual) <span class="text-danger">*</span></label>
             <div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.teachers}</strong></span><input type="number" class="form-control" data-field="teachersActual" data-live-refresh="1" value="${esc(a.teachersActual ?? "")}" ${dis}></div>
@@ -1700,9 +1765,9 @@
           <div class="col-md-6"><label class="form-label small">SMC / SMDC as per RTE?</label><select class="form-select" data-field="smcRte" ${dis}>${["","Yes","No"].map((o) => `<option ${a.smcRte === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
         </div>`;
     }
-    if (stepIdx === 3) {
+    if (stepIdx === 2) {
       return `
-        <h2 class="h5 fw-bold mb-1">PM POSHAN &amp; EMMIS Verification (Sections 7–8)</h2>
+        <h2 class="h5 fw-bold mb-1">PM POSHAN &amp; EMMIS Verification (PDF Sections 7–8)</h2>
         <div class="row g-3 mt-1">
           <div class="col-md-4"><label class="form-label small">Kitchen Shed Available?</label><select class="form-select" data-field="kitchenShed" ${dis}>${["","Yes","No"].map((o) => `<option ${a.kitchenShed === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
           <div class="col-md-4"><label class="form-label small">Meal as per Menu?</label><select class="form-select" data-field="mealAsMenu" ${dis}>${["","Yes","No"].map((o) => `<option ${a.mealAsMenu === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
@@ -1712,10 +1777,10 @@
           <div class="col-md-4"><label class="form-label small">Staff/Student Profiles Updated?</label><select class="form-select" data-field="emmisStaffUpgraded" ${dis}>${["","Yes","No"].map((o) => `<option ${a.emmisStaffUpgraded === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
         </div>`;
     }
-    if (stepIdx === 4) {
+    if (stepIdx === 3) {
       const fMismatch = a.fireExtinguishersActual !== undefined && a.fireExtinguishersActual !== "" && Number(a.fireExtinguishersActual) < school.emmis.fireExtinguishers;
       return `
-        <h2 class="h5 fw-bold mb-1">Infrastructure &amp; Safety Audit (Section 9)</h2>
+        <h2 class="h5 fw-bold mb-1">Infrastructure &amp; Safety Audit (PDF Section 9)</h2>
         <div class="row g-3 mt-1">
           <div class="col-md-6"><label class="form-label small">Functional Fire Extinguishers <span class="text-danger">*</span></label>
             <div class="input-group"><span class="input-group-text small bg-light">EMMIS: <strong>${school.emmis.fireExtinguishers}</strong></span><input type="number" class="form-control" data-field="fireExtinguishersActual" data-live-refresh="1" value="${esc(a.fireExtinguishersActual ?? "")}" ${dis}></div>
@@ -1728,10 +1793,10 @@
           <div class="col-md-4"><label class="form-label small">Sick Room / First Aid?</label><select class="form-select" data-field="firstAid" ${dis}>${["","Yes","No"].map((o) => `<option ${a.firstAid === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
         </div>`;
     }
-    if (stepIdx === 5) {
+    if (stepIdx === 4) {
       const activeCustom = state.dynamicFields.filter((f) => f.active);
       return `
-        <h2 class="h5 fw-bold mb-1">Wall Displays, Policy &amp; Additional Questions (Sections 10–20)</h2>
+        <h2 class="h5 fw-bold mb-1">Wall Displays, Policy &amp; Additional Questions (PDF Sections 10–20)</h2>
         <div class="row g-3 mb-3 mt-1">
           <div class="col-md-4"><label class="form-label small">LO Chart on Wall?</label><select class="form-select" data-field="wallLOChart" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallLOChart === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
           <div class="col-md-4"><label class="form-label small">Emergency Evacuation Plan?</label><select class="form-select" data-field="wallEmergencyPlan" data-live-refresh="1" ${dis}>${["","Yes","No"].map((o) => `<option ${a.wallEmergencyPlan === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
@@ -1750,9 +1815,61 @@
               : `<input type="${f.type}" class="form-control" data-cfield="${f.id}" value="${esc(visit.customAnswers?.[f.id] || "")}" ${dis}>`}</div>`).join("")}
         </div></div>`;
     }
+    if (stepIdx === 5) {
+      return `
+        <h2 class="h5 fw-bold mb-1">Report on Teachers &amp; HoI/In-Charge (PDF Sections 21–22)</h2>
+        <div class="row g-3 mt-1 mb-3">
+          <div class="col-md-6"><label class="form-label small">Teachers writing TC / Lesson Plans</label><input class="form-control" data-field="teachersLessonPlans" value="${esc(a.teachersLessonPlans || "")}" ${dis} placeholder="e.g., 10 / 12"></div>
+          <div class="col-md-6"><label class="form-label small">In-service Training (last year)</label><input class="form-control" data-field="teachersInService" value="${esc(a.teachersInService || "")}" ${dis} placeholder="Count of teachers"></div>
+          <div class="col-md-6"><label class="form-label small">Innovative Practices Observed</label><textarea class="form-control" rows="2" data-field="teacherInnovative" ${dis}>${esc(a.teacherInnovative || "")}</textarea></div>
+          <div class="col-md-6"><label class="form-label small">FLN Activities in School</label><textarea class="form-control" rows="2" data-field="flnActivities" ${dis}>${esc(a.flnActivities || "")}</textarea></div>
+        </div>
+        <div class="border-top pt-3">
+          <h3 class="h6 fw-bold mb-2">Section 22 · Report by HoI / In-Charge</h3>
+          <div class="row g-3">
+            <div class="col-md-6"><label class="form-label small">1. Academic</label><textarea class="form-control" rows="2" data-field="hoiAcademic" ${dis}>${esc(a.hoiAcademic || "")}</textarea></div>
+            <div class="col-md-6"><label class="form-label small">2. Man-Power</label><textarea class="form-control" rows="2" data-field="hoiManpower" ${dis}>${esc(a.hoiManpower || "")}</textarea></div>
+            <div class="col-md-6"><label class="form-label small">3. Teacher</label><textarea class="form-control" rows="2" data-field="hoiTeacher" ${dis}>${esc(a.hoiTeacher || "")}</textarea></div>
+            <div class="col-md-6"><label class="form-label small">4. Students / Parents</label><textarea class="form-control" rows="2" data-field="hoiStudents" ${dis}>${esc(a.hoiStudents || "")}</textarea></div>
+            <div class="col-12"><label class="form-label small">5. Physical Infrastructure</label><textarea class="form-control" rows="2" data-field="hoiInfra" ${dis}>${esc(a.hoiInfra || "")}</textarea></div>
+          </div>
+        </div>`;
+    }
+    if (stepIdx === 6) {
+      const pedFields = [
+        { k: "intro", label: "a) Lesson Introduction", opts: ["Engaging and connects prior knowledge", "Clear", "Basic"] },
+        { k: "clarity", label: "b) Clarity of Explanation", opts: ["Clear and Accurate", "Sometimes Clear", "Difficult to understand"] },
+        { k: "subjectCmd", label: "c) Subject Knowledge", opts: ["Strong command", "Good subject knowledge", "Some gaps"] },
+        { k: "questioning", label: "d) Art of Questioning (Assessment)", opts: ["Uses varied higher order and probing questions", "Uses mostly recall questions", "Very limited questioning"] },
+        { k: "interaction", label: "e) Classroom Interaction", opts: ["Regular interaction (two-way)", "Some interaction", "Predominantly one-way (only teacher)"] },
+        { k: "participation", label: "f) Student Participation", opts: ["Majority participation", "Limited participation", "Passive Classroom"] },
+        { k: "teachingAid", label: "g) Use of Teaching Aids / ICT", opts: ["Appropriate Use", "Limited Use", "No use / Ineffective"] },
+        { k: "timeMgmt", label: "h) Classroom & Time Management", opts: ["Well managed", "Occasional disruption", "Poor Management"] },
+        { k: "diffInstr", label: "i) Differentiated Instruction", opts: ["Addresses diverse learning groups", "Limited adaptation", "Same for all"] },
+        { k: "autonomy", label: "j) Learners Autonomy", opts: ["Students think, explore and present opinions", "Limited independence", "Teacher dominates learning"] },
+        { k: "assessment", label: "k) Continuous Assessment", opts: ["Regular within classroom teaching", "At the end of class", "Only has home-work"] }
+      ];
+      return `
+        <h2 class="h5 fw-bold mb-1">Classroom Observation Tool (Sections A–D)</h2>
+        <div class="row g-3 mb-3 mt-1">
+          <div class="col-md-4"><label class="form-label small">Subject Teacher Name <span class="text-danger">*</span></label><input class="form-control" data-field="teacherName" value="${esc(a.teacherName || "")}" ${dis}></div>
+          <div class="col-md-4"><label class="form-label small">Subject <span class="text-danger">*</span></label><input class="form-control" data-field="subject" value="${esc(a.subject || "")}" ${dis}></div>
+          <div class="col-md-2"><label class="form-label small">Class</label><input class="form-control" data-field="obsClass" value="${esc(a.obsClass || "")}" ${dis}></div>
+          <div class="col-md-2"><label class="form-label small">Duration</label><input class="form-control" data-field="obsDuration" value="${esc(a.obsDuration || "40 mins")}" ${dis}></div>
+          <div class="col-md-6"><label class="form-label small">Topic Observed</label><input class="form-control" data-field="topic" value="${esc(a.topic || "")}" ${dis}></div>
+          <div class="col-md-3"><label class="form-label small">Lesson Plan</label><select class="form-select" data-field="lessonPlan" ${dis}>${["","Adequate","Some gaps in sequencing","Inadequate"].map((o) => `<option ${a.lessonPlan === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+          <div class="col-md-3"><label class="form-label small">Aligned w/ LO?</label><select class="form-select" data-field="loAligned" data-live-refresh="1" ${dis}>${["","Yes","Partially aligned","No"].map((o) => `<option ${a.loAligned === o ? "selected" : ""} value="${o}">${o || "Select..."}</option>`).join("")}</select></div>
+        </div>
+        <div class="row g-3 mb-3">${pedFields.map((pf) => `<div class="col-12"><fieldset><legend class="form-label small mb-1">${esc(pf.label)}</legend><div class="rating-group">${pf.opts.map((opt) => `<label class="rating-option"><input type="radio" name="ped_${pf.k}" value="${esc(opt)}" data-field="${pf.k}" ${a[pf.k] === opt ? "checked" : ""} ${dis}><span>${esc(opt)}</span></label>`).join("")}</div></fieldset></div>`).join("")}</div>
+        <div class="border-top pt-3 row g-3">
+          <div class="col-md-4"><label class="form-label small">D.a) Strength</label><textarea class="form-control" rows="3" data-field="obsStrength" ${dis}>${esc(a.obsStrength || "")}</textarea></div>
+          <div class="col-md-4"><label class="form-label small">D.b) Weakness / Improvement</label><textarea class="form-control" rows="3" data-field="obsWeakness" ${dis}>${esc(a.obsWeakness || "")}</textarea></div>
+          <div class="col-md-4"><label class="form-label small">D.c) Suggestions</label><textarea class="form-control" rows="3" data-field="obsSuggestions" ${dis}>${esc(a.obsSuggestions || "")}</textarea></div>
+        </div>`;
+    }
     return `
       <h2 class="h5 fw-bold mb-1">Summary, Site Photos &amp; Submit</h2>
-      <div class="mb-3 mt-2"><label class="form-label small">Section 22 · Report / Feedback Summary</label><textarea class="form-control" rows="3" data-field="hoiRemarks" ${dis}>${esc(a.hoiRemarks || "")}</textarea></div>
+      <div class="mb-3 mt-2"><label class="form-label small">Suggestions &amp; Feedback by BRC / CRC</label><textarea class="form-control" rows="3" data-field="hoiRemarks" ${dis}>${esc(a.hoiRemarks || "")}</textarea></div>
       <div class="mb-3"><h3 class="h6 fw-bold mb-2">Site Photos (${(visit.photos || []).length})</h3>
         <div class="row g-2">${(visit.photos || []).map((p) => `<div class="col-6 col-md-4"><div class="photo-thumb-card">
           <div style="height:100px;background:${p.color};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:.5rem;text-align:center;"><i class="bi bi-camera-fill fs-3 opacity-75"></i><span style="font-size:.7rem;" class="fw-semibold">${esc(p.section)}</span></div>
@@ -1765,24 +1882,31 @@
         <ul class="small mb-0 ps-3">${tlLive.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
       </div>` : ""}
       <div class="p-3 rounded-3 bg-light border"><div class="fw-semibold small mb-2">Submission Checklist</div>
-        ${pendingItems.length === 0 ? `<div class="small text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Ready to submit.</div>` : `<ul class="small text-danger mb-0 ps-3">${pendingItems.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>`}
+        ${pendingItems.length === 0
+          ? `<div class="small text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Ready to submit.</div>`
+          : `<ul class="list-group list-group-flush bg-transparent mb-0">
+              ${pendingItems.map((it) => `<li class="list-group-item bg-transparent px-0 py-1 d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                <span class="text-danger"><i class="bi bi-exclamation-circle me-1"></i>${esc(it.text)}</span>
+                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" style="min-block-size:26px;font-size:.73rem;" data-jump-step="${it.stepIdx}">Go to Step ${it.stepIdx + 1} &rarr;</button>
+              </li>`).join("")}
+            </ul>`}
       </div>`;
   }
 
   function getSubmitBlockers(visit) {
     const a = visit.answers || {}, errs = [];
-    if (!visit.checkedIn) errs.push("Complete On-Campus Check-In (Step 1).");
-    if ((visit.photos || []).length === 0) errs.push("Capture at least 1 site photo.");
-    if (!a.teacherName) errs.push("Enter Subject Teacher Name (Step 2).");
-    if (!a.subject) errs.push("Enter Subject (Step 2).");
-    if (a.teachersActual === undefined || a.teachersActual === "") errs.push("Enter actual Teaching Staff count (Step 3).");
-    if (a.fireExtinguishersActual === undefined || a.fireExtinguishersActual === "") errs.push("Enter functional Fire Extinguishers count (Step 5).");
-    if (!a.drinkingWaterActual) errs.push("Select Safe Drinking Water status (Step 5).");
+    if (!visit.checkedIn) errs.push({ text: "Complete On-Campus Check-In (Step 1).", stepIdx: 0 });
+    if (a.teachersActual === undefined || a.teachersActual === "") errs.push({ text: "Enter actual Teaching Staff count (Step 2).", stepIdx: 1 });
+    if (a.fireExtinguishersActual === undefined || a.fireExtinguishersActual === "") errs.push({ text: "Enter functional Fire Extinguishers count (Step 4).", stepIdx: 3 });
+    if (!a.drinkingWaterActual) errs.push({ text: "Select Safe Drinking Water status (Step 4).", stepIdx: 3 });
+    if (!a.teacherName) errs.push({ text: "Enter Subject Teacher Name (Step 7).", stepIdx: 6 });
+    if (!a.subject) errs.push({ text: "Enter Subject (Step 7).", stepIdx: 6 });
+    if ((visit.photos || []).length === 0) errs.push({ text: "Capture at least 1 site photo.", stepIdx: 7 });
     return errs;
   }
 
   function handleSurveySubmit(visit, school, tlLive, blockers) {
-    if (blockers.length > 0) { showToast(blockers[0], "danger"); return; }
+    if (blockers.length > 0) { showToast(blockers[0].text, "danger"); return; }
     visit.status = "Submitted"; visit.trafficLight = tlLive.level;
     const a = visit.answers || {}; let autoCreated = 0;
     if (Number(a.fireExtinguishersActual) < school.emmis.fireExtinguishers && !state.atts.some((x) => x.visitId === visit.id && x.mismatchField === "Fire Extinguishers")) {
@@ -1796,6 +1920,406 @@
     logAudit(`Submitted ${visit.id} for ${school.name} (${tlLive.level.toUpperCase()})`);
     saveState(); showToast(`Report submitted!${autoCreated ? ` ${autoCreated} mismatch alert(s) added.` : ""}`, "success");
     renderNav(); renderSurvey(byId("viewRoot"));
+  }
+
+  // --------------------------------------------------------------------------
+  // OFFICIAL PRINTABLE FORM (Matches ALL 9 pages of PDF: pages 6–14 verbatim)
+  // mode: "filled" (school info + entered answers) | "blank" (school info only)
+  // --------------------------------------------------------------------------
+  function printOfficialForm(visit, school, mode = "filled") {
+    const filled = mode === "filled";
+    const a = filled ? (visit.answers || {}) : {};
+    const dist = getDistrict(school.districtId)?.name || "";
+    const blk = getBlock(school.blockId)?.name || "";
+    const crc = getCRC(school.crcCode)?.name || "";
+
+    const fv = (val, minW = "120px") =>
+      (filled && isFilled(val))
+        ? `<span class="pf-val">${esc(val)}</span>`
+        : `<span class="pf-blank" style="min-width:${minW};"></span>`;
+
+    const yn = (val) => {
+      if (!filled || !isFilled(val)) return `&#9744; Yes &nbsp; &#9744; No`;
+      return `${val === "Yes" ? "&#9745;" : "&#9744;"} Yes &nbsp; ${val === "No" ? "&#9745;" : "&#9744;"} No`;
+    };
+
+    const optsRow = (opts, selected) => opts.map((o) =>
+      `<span class="pf-check">${filled && selected === o ? "&#9745;" : "&#9744;"} ${esc(o)}</span>`
+    ).join(" ");
+
+    const blankRows = (count, cols) => Array.from({ length: count }, (_, i) =>
+      `<tr><td style="text-align:center;">${i + 1}</td>${Array.from({ length: cols - 1 }, () => `<td style="height:17pt;">&nbsp;</td>`).join("")}</tr>`
+    ).join("");
+
+    const infraItems = [
+      ["Separate room for HoI", ""],
+      ["Staff room for teachers", ""],
+      ["Adequate class rooms", ""],
+      ["Library room with books / Reading Corner", ""],
+      ["Science Laboratory room", ""],
+      ["ICT Lab / Atal Tinkering Lab / Digital Library room", ""],
+      ["Safe Drinking Water Facility", a.drinkingWaterActual],
+      ["Functional Hand Wash Basins", ""],
+      ["Adequate furniture", ""],
+      ["Hall / Auditorium", ""],
+      ["No. of separate Boys Toilet", filled ? school.emmis.boysToilet : ""],
+      ["No. of separate Girls Toilet", filled ? school.emmis.girlsToilet : ""],
+      ["CWSN-Friendly Accessible Toilets &amp; Ramps", a.cwsnToiletActual],
+      ["Playground / Sports Facility", ""],
+      ["Boundary Wall / Fencing", ""],
+      ["Permanent / Temporary Electricity Connection", ""],
+      ["Sanitary Napkin Vending and incinerator machine", a.sanitaryMachine],
+      ["Functional Smart Classroom", ""],
+      ["Resource room for CWSN", ""],
+      ["No. of functional computer / Laptop", filled ? (a.computersActual ?? school.emmis.computers) : ""],
+      ["Sick Room / First Aid Box available", a.firstAid],
+      ["No. of Functional Fire Extinguisher", a.fireExtinguishersActual],
+      ["Adequate sports materials", ""],
+      ["School Land Registered / Under process", ""],
+      ["Rain water harvesting structure", ""],
+      ["Functional Kitchen garden", ""],
+      ["Display Board for School, Teachers, &amp; Students Achievements", ""]
+    ];
+
+    const wallItems = [
+      ["Class-wise Learning Outcomes Chart", a.wallLOChart],
+      ["Emergency Evacuation Safety Plan", a.wallEmergencyPlan],
+      ["Emergency Contact Numbers", ""],
+      ["Mano-Darpan &amp; Tele-Manas Helpline Numbers", a.wallManoDarpan],
+      ["School Disaster &amp; Safety Management Plan", ""],
+      ["Name of Nasha Mukt Club Monitors", ""],
+      ["Teachers Profile", ""],
+      ["Students Attendance Chart Display", ""],
+      ["Disaster Management Plan", ""]
+    ];
+
+    const policyItems = [
+      ["Ek Bharat Shrestha Bharat", ""],
+      ["ToFEI guidelines", a.tofeiFollowed],
+      ["Nasha Mukt Vidyalaya Abhiyaan Guidelines", ""],
+      ["POCSO &amp; COTPA-2003 Awareness Guidelines", a.pocsoAwareness],
+      ["Disaster Management — Mock drill", a.fireDrillDone],
+      ["Friday Safety Fire", ""]
+    ];
+
+    const html = `
+      <!-- PAGE 1: PDF Page 6 — Classroom Observation Tool (A, B, Pre-Class) -->
+      <div class="pf-page">
+        <div class="pf-title-center">Classroom Observation Tool</div>
+        <div class="pf-sec-head">A. BASIC INFORMATION:</div>
+        <div class="pf-kv">
+          <div>Name of School: <span class="pf-val">${esc(school.name)}</span></div>
+          <div>Class: ${fv(a.obsClass, "80px")}</div>
+          <div>Name of Teacher: ${fv(a.teacherName, "150px")}</div>
+          <div>Designation: ${fv("", "130px")}</div>
+          <div>Subject: ${fv(a.subject, "130px")}</div>
+          <div>Topic: ${fv(a.topic, "150px")}</div>
+          <div>Date &amp; Time: <span class="pf-val">${esc(fmtDate(visit.scheduledDate))}</span> ${filled && visit.checkInTime ? `(${esc(visit.checkInTime)})` : ""}</div>
+          <div>Duration of Observation: ${fv(a.obsDuration, "90px")}</div>
+          <div>Name of Observer: <span class="pf-val">${esc(visit.officerName)}</span></div>
+          <div>Designation: <span class="pf-val">${esc(DATA.ROLE_LABELS[visit.officerRole] || "CRCC")}</span></div>
+        </div>
+
+        <div class="pf-sec-head">B. PRE-CLASS PREPARATION: (A brief talk/chat before class with Subject Teacher)</div>
+        <div class="pf-line-field">a) Number of students in the class: ${fv("", "100px")}</div>
+        <div class="pf-line-field">b) Number of periods per week for the subject: ${fv("", "100px")} &nbsp;&nbsp; c) Workload of the teacher (Total teaching periods per week): ${fv("", "100px")}</div>
+        <div class="pf-line-field">d) Whether the teacher writes Teacher Diary or prepares Lesson Plan? ${yn("")}</div>
+        <div class="pf-line-field">Observer's Input (If any):</div>
+        <div class="pf-box-text"></div>
+
+        <div class="pf-sec-head">PRE-CLASS OBSERVATION:</div>
+        <table class="pf-table">
+          <tbody>
+            <tr>
+              <td style="width:52%;">a) Whether the Lesson Plan is well-structured with logical sequencing?</td>
+              <td>${optsRow(["Adequate", "Some gaps in sequencing", "Inadequate"], a.lessonPlan)}</td>
+            </tr>
+            <tr>
+              <td>b) Whether the Learning Objective is clear, measurable and aligned with Learning Outcomes?</td>
+              <td>${optsRow(["Yes", "Partially aligned", "No"], a.loAligned)}</td>
+            </tr>
+            <tr>
+              <td>c) Whether the Content preparation is accurate, relevant and appropriately contextualised?</td>
+              <td>${optsRow(["Yes", "Significant gaps", "No"], "")}</td>
+            </tr>
+            <tr>
+              <td>d) Whether the teacher is fully prepared for the class (readiness for classroom)?</td>
+              <td>${optsRow(["Yes", "Some preparation incomplete", "No"], "")}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="pf-line-field">Observer's Input (If any):</div>
+        <div class="pf-box-text"></div>
+      </div>
+
+      <!-- PAGE 2: PDF Page 7 — Classroom Pedagogy (C) & Post Discussion (D a–b) -->
+      <div class="pf-page">
+        <div class="pf-sec-head">C. CLASSROOM PEDAGOGY:</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:30%;">Indicator</th><th>Observation Options</th></tr></thead>
+          <tbody>
+            <tr><td>a) Lesson Introduction</td><td>${optsRow(["Engaging and connects prior knowledge", "Clear", "Basic"], a.intro)}</td></tr>
+            <tr><td>b) Clarity of Explanation</td><td>${optsRow(["Clear and Accurate", "Sometimes Clear", "Difficult to understand"], a.clarity)}</td></tr>
+            <tr><td>c) Subject Knowledge</td><td>${optsRow(["Strong command", "Good subject knowledge", "Some gaps"], a.subjectCmd)}</td></tr>
+            <tr><td>d) Art of questioning (assessment)</td><td>${optsRow(["Uses varied higher order and probing questions", "Uses mostly recall questions", "Very limited questioning"], a.questioning)}</td></tr>
+            <tr><td>e) Classroom interaction</td><td>${optsRow(["Regular interaction (two-way)", "Some interaction", "Predominantly one-way (only teacher)"], a.interaction)}</td></tr>
+            <tr><td>f) Student Participation</td><td>${optsRow(["Majority participation", "Limited participation", "Passive Classroom"], a.participation)}</td></tr>
+            <tr><td>g) Use of Teaching Aids / ICT</td><td>${optsRow(["Appropriate Use", "Limited Use", "No use / Ineffective"], a.teachingAid)}</td></tr>
+            <tr><td>h) Classroom &amp; Time Management</td><td>${optsRow(["Well managed", "Occasional disruption", "Poor Management"], a.timeMgmt)}</td></tr>
+            <tr><td>i) Differentiated Instruction</td><td>${optsRow(["Addresses diverse learning groups", "Limited adaptation", "Same for all"], a.diffInstr)}</td></tr>
+            <tr><td>j) Learners Autonomy</td><td>${optsRow(["Students think, explore and present opinions", "Limited independence", "Teacher dominates learning"], a.autonomy)}</td></tr>
+            <tr><td>k) Assessment (Continuous)</td><td>${optsRow(["Regular within classroom teaching", "At the end of class", "Only has home-work"], a.assessment)}</td></tr>
+          </tbody>
+        </table>
+
+        <div class="pf-sec-head">D. POST CLASSROOM DISCUSSION:</div>
+        <div class="pf-line-field"><strong>a) STRENGTH:</strong></div>
+        <div class="pf-box-text" style="min-height:60pt;">${filled ? esc(a.obsStrength || "") : ""}</div>
+        <div class="pf-line-field"><strong>b) WEAKNESS:</strong></div>
+        <div class="pf-box-text" style="min-height:60pt;">${filled ? esc(a.obsWeakness || "") : ""}</div>
+      </div>
+
+      <!-- PAGE 3: PDF Page 8 — Post Classroom Discussion (c) + Signatures -->
+      <div class="pf-page">
+        <div class="pf-sec-head">c) Any other suggestions / areas for further improvements:</div>
+        <div class="pf-box-text" style="min-height:130pt;">${filled ? esc(a.obsSuggestions || "") : ""}</div>
+
+        <div class="pf-sig-row">
+          <div><div class="pf-sig-line">Sign. of Observer</div><div>${esc(visit.officerName)}</div></div>
+          <div><div class="pf-sig-line">Sign. of Subject Teacher</div><div>${filled ? esc(a.teacherName || "") : ""}</div></div>
+          <div><div class="pf-sig-line">Sign. of HoI</div><div>${esc(school.hoi)}</div></div>
+        </div>
+      </div>
+
+      <!-- PAGE 4: PDF Page 9 — School Monitoring Format (Sections 1–3) -->
+      <div class="pf-page">
+        <div class="pf-title-center">Education Department<br>Government of Sikkim</div>
+        <div class="pf-subtitle-center">SCHOOL MONITORING FORMAT</div>
+
+        <div class="pf-sec-head">1. General School Information:</div>
+        <table class="pf-table">
+          <tbody>
+            <tr><th style="width:35%;">Name of School</th><td><strong>${esc(school.name)}</strong></td></tr>
+            <tr><th>UDISE Number</th><td>${esc(school.udise)}</td></tr>
+            <tr><th>Year of Establishment</th><td>${fv("", "100px")}</td></tr>
+            <tr><th>Name of HoI / Incharge</th><td>${esc(school.hoi)}</td></tr>
+            <tr><th>Contact Number</th><td>${esc(school.hoiPhone || "")}</td></tr>
+            <tr><th>School Management</th><td>${esc(school.mgmtType || "Government")}</td></tr>
+            <tr><th>Name of Inspecting Officer &amp; Designation</th><td>${esc(visit.officerName)} (${esc(DATA.ROLE_LABELS[visit.officerRole] || "CRCC")})</td></tr>
+            <tr><th>Block / Cluster &amp; District</th><td>${esc(blk)} / ${esc(crc)} &amp; ${esc(dist)}</td></tr>
+          </tbody>
+        </table>
+
+        <div class="pf-sec-head">2. Man-Power Status:</div>
+        <div class="pf-line-field"><strong>i) Teaching Staff:</strong></div>
+        <table class="pf-table">
+          <thead><tr><th>Category</th><th>Regular</th><th>Probationary</th><th>Total</th><th>Attendance on day of visit</th></tr></thead>
+          <tbody>
+            ${["PPT","PRT","GT (Arts/Science/Maths)","PGT","VOC"].map((c) => `<tr><td>${c}</td><td></td><td></td><td></td><td></td></tr>`).join("")}
+            <tr><th>Total</th><td></td><td></td><td><strong>${filled ? esc(a.teachersActual ?? "") : ""}</strong></td><td></td></tr>
+          </tbody>
+        </table>
+        <div class="pf-line-field"><strong>ii) Non-Teaching Staff:</strong></div>
+        <table class="pf-table">
+          <thead><tr><th>Staff Category</th><th>Regular</th><th>Probationary</th><th>Total</th><th>Attendance on day of visit</th></tr></thead>
+          <tbody>
+            <tr><td>Non-Teaching Staff</td><td></td><td></td><td><strong>${filled ? esc(a.nonTeachingActual ?? "") : ""}</strong></td><td></td></tr>
+          </tbody>
+        </table>
+        <div class="pf-line-field">iii) Whether any instances of habitual unauthorized absence or irregular attendance of teachers/staff were observed? If yes, what administrative steps have been taken by HoI/Incharge?</div>
+        <div class="pf-box-text"></div>
+
+        <div class="pf-sec-head">3. Teacher-Guardian System Implementation:</div>
+        <table class="pf-table">
+          <thead><tr><th>Whether implemented?</th><th>Details on progress</th><th>Observation</th><th>Suggestions</th></tr></thead>
+          <tbody><tr><td style="height:36pt;">${yn(a.teacherGuardian)}</td><td></td><td></td><td></td></tr></tbody>
+        </table>
+      </div>
+
+      <!-- PAGE 5: PDF Page 10 — Sections 4–6 -->
+      <div class="pf-page">
+        <div class="pf-sec-head">4. Students Enrolment, Attendance Metrics &amp; Retention Interventions:</div>
+        <table class="pf-table">
+          <thead><tr><th>Category</th><th>Boys</th><th>Girls</th><th>Total</th><th>CWSN (if any)</th><th>Attendance on day of visit</th></tr></thead>
+          <tbody>
+            ${["Bal Vatika","I–V","VI–VIII","IX–X","XI–XII"].map((c) => `<tr><td>${c}</td><td></td><td></td><td></td><td></td><td></td></tr>`).join("")}
+            <tr><th>Total</th><td></td><td></td><td><strong>${filled ? esc(a.enrollmentActual ?? "") : ""}</strong></td><td></td><td><strong>${filled ? esc(a.attendanceActual ?? "") : ""}</strong></td></tr>
+          </tbody>
+        </table>
+        <div class="pf-line-field">i) Has school identified any irregular students? If yes, what initiative has been taken?</div>
+        <div class="pf-box-text" style="min-height:28pt;"></div>
+        <div class="pf-line-field">ii) Has the school/teacher taken any initiatives to increase enrolment?</div>
+        <div class="pf-box-text" style="min-height:28pt;"></div>
+
+        <div class="pf-sec-head">5. Dropout Tracking &amp; Direct Admissions:</div>
+        <div class="pf-line-field">i) Any Drop outs (last year / current year)? If yes, give details.</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:7%;">Sl. No.</th><th>Name</th><th>Gender</th><th>Age</th><th>Class</th><th>Initiative taken by school/teacher</th></tr></thead>
+          <tbody>${blankRows(3, 6)}</tbody>
+        </table>
+        <div class="pf-line-field">ii) Any initiative taken by the school to check drop-outs?</div>
+        <div class="pf-box-text" style="min-height:24pt;"></div>
+        <div class="pf-line-field">iii) Out of School Children admitted / mainstreamed in age-appropriate classes (Current Academic Year):</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:7%;">Sl. No.</th><th>Name</th><th>Gender</th><th>Age</th><th>Class</th><th>Initiative taken by the school</th></tr></thead>
+          <tbody>${blankRows(3, 6)}</tbody>
+        </table>
+
+        <div class="pf-sec-head">6. Institutional Governance &amp; Statutory Committees:</div>
+        <table class="pf-table">
+          <thead><tr><th>Committee</th><th>SMC (Y/N)</th><th>SMDC (Y/N)</th><th>Any other</th><th>Observation</th><th>Suggestions</th></tr></thead>
+          <tbody><tr><td style="height:26pt;">Constituted?</td><td>${yn(a.smcRte)}</td><td>${yn("")}</td><td></td><td></td><td></td></tr></tbody>
+        </table>
+        <div class="pf-line-field">i) Do the representation members of SMC/SMDC comply with RTE guidelines? ${yn(a.smcRte)}</div>
+        <div class="pf-line-field">ii) How often are their meetings conducted? ${fv("", "180px")}</div>
+        <div class="pf-line-field">iii) Do they actively participate in school administrative / developmental tasks? ${yn("")}</div>
+      </div>
+
+      <!-- PAGE 6: PDF Page 11 — Sections 7–8 -->
+      <div class="pf-page">
+        <div class="pf-sec-head">7. PM POSHAN REVIEW:</div>
+        <div class="pf-line-field">PM Poshan In-Charge: ${fv("", "220px")}</div>
+        <table class="pf-table">
+          <tbody>
+            <tr><th style="width:45%;">Kitchen shed available</th><td>${yn(a.kitchenShed)}</td></tr>
+            <tr><th>Has school displayed menu?</th><td>${yn("")}</td></tr>
+            <tr><th>Was meal prepared as per displayed menu on day of visit?</th><td>${yn(a.mealAsMenu)}</td></tr>
+            <tr><th>No. of students taking meal</th><td>${fv("", "120px")}</td></tr>
+            <tr><th>Has school adequate serving utensils?</th><td>${yn("")}</td></tr>
+            <tr><th>How is the condition of kitchen shed?</th><td>${fv("", "200px")}</td></tr>
+            <tr><th>Does school have dining hall?</th><td>${yn("")}</td></tr>
+            <tr><th>Food quality and taste of meal on day of visit</th><td>${fv(a.mealQuality, "200px")}</td></tr>
+            <tr><th>Cleanliness and hygiene of kitchen</th><td>${fv("", "200px")}</td></tr>
+            <tr><th>Number of Tithi Bhoj provided till date</th><td>${fv(a.tithiBhojCount, "120px")}</td></tr>
+            <tr><th>Any issues related to PM POSHAN?</th><td>${fv("", "260px")}</td></tr>
+          </tbody>
+        </table>
+
+        <div class="pf-sec-head">8. Education Management Information System (EMMIS) Data Verification:</div>
+        <div class="pf-line-field">EMMIS Data In-Charge: ${fv("", "220px")}</div>
+        <table class="pf-table">
+          <tbody>
+            <tr><th style="width:55%;">Academic session configuration completed?</th><td>${yn("")}</td></tr>
+            <tr><th>Physical students / teachers attendance tally with EMMIS Logs?</th><td>${yn(a.emmisAttTally)}</td></tr>
+            <tr><th>General School basic Profile upgraded?</th><td>${yn("")}</td></tr>
+            <tr><th>School Infrastructure detail upgraded?</th><td>${yn("")}</td></tr>
+            <tr><th>Staff Profile &amp; Employee data upgraded?</th><td>${yn(a.emmisStaffUpgraded)}</td></tr>
+            <tr><th>Student Registry &amp; Personal details upgraded?</th><td>${yn("")}</td></tr>
+            <tr><th>Student Academic Progress Cards uploaded?</th><td>${yn("")}</td></tr>
+            <tr><th>Students' transfers &amp; Pending registrations resolved?</th><td>${yn("")}</td></tr>
+            <tr><th>Any other</th><td>${fv("", "200px")}</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- PAGE 7: PDF Page 12 — Sections 9, 10, 11 -->
+      <div class="pf-page">
+        <div class="pf-sec-head">9. Physical Infrastructure &amp; Safety Audit:</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:52%;">Facility Indicator</th><th style="width:20%;">Status / Count</th><th>Remarks</th></tr></thead>
+          <tbody>
+            ${infraItems.map(([lbl, val]) => `<tr><td>${lbl}</td><td>${filled && isFilled(val) ? `<strong>${esc(val)}</strong>` : ""}</td><td></td></tr>`).join("")}
+          </tbody>
+        </table>
+
+        <div class="pf-sec-head">10. Mandatory Wall Displays &amp; Public Information:</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:65%;">Display Item</th><th>Yes / No</th></tr></thead>
+          <tbody>${wallItems.map(([lbl, val]) => `<tr><td>${lbl}</td><td>${yn(val)}</td></tr>`).join("")}</tbody>
+        </table>
+
+        <div class="pf-sec-head">11. Compliance with National &amp; State Policy Guidelines:</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:65%;">Guideline</th><th>Yes / No</th></tr></thead>
+          <tbody>${policyItems.map(([lbl, val]) => `<tr><td>${lbl}</td><td>${yn(val)}</td></tr>`).join("")}</tbody>
+        </table>
+      </div>
+
+      <!-- PAGE 8: PDF Page 13 — Sections 12–20 -->
+      <div class="pf-page">
+        <div class="pf-sec-head">12. Continuous Professional Development (CPD) in the current year:</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:7%;">Sl.</th><th>Name of teacher attended training</th><th>Designation</th><th>Training Topic</th><th>Duration</th></tr></thead>
+          <tbody>${blankRows(4, 5)}</tbody>
+        </table>
+
+        <div class="pf-sec-head">13. Name of teachers who have not attended any training:</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:7%;">Sl.</th><th>Name of teacher</th><th>Designation</th><th>Remarks</th></tr></thead>
+          <tbody>${blankRows(3, 4)}</tbody>
+        </table>
+
+        <div class="pf-line-field"><strong>14.</strong> Utilization of grants received from Samagra Shiksha: ${fv("", "320px")}</div>
+        <div class="pf-line-field"><strong>15.</strong> Does school prepare School Development Plan (SDP)? ${yn(a.sdpPrepared)}</div>
+        <div class="pf-line-field"><strong>16.</strong> Is SMC/SMDC involved in drafting the SDP? ${yn("")}</div>
+        <div class="pf-line-field"><strong>17.</strong> Any community members, NGOs, or CSR Programmes extended help? If yes, specify: ${fv("", "220px")}</div>
+        <div class="pf-line-field"><strong>18.</strong> Has the school uploaded contributions in the Vidhyanjali Portal? ${yn(a.vidyanjaliUploaded)}</div>
+
+        <div class="pf-sec-head">19. Government Scholarships &amp; Incentive Programs Awareness &amp; Coverage:</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:7%;">Sl.</th><th>Programme</th><th>No. of Beneficiaries</th><th>Material / Grant Distributed</th></tr></thead>
+          <tbody>
+            ${["HCM Merit Scholarship","Prerna Merit Scholarship","NMMS Scholarship","Eco Club","Exposure Tour","Kala Utsav","Inspire & Manak Award","Any other Schemes"].map((p, i) => `<tr><td style="text-align:center;">${i + 1}</td><td>${esc(p)}</td><td></td><td></td></tr>`).join("")}
+          </tbody>
+        </table>
+
+        <div class="pf-sec-head">20. Co-Curricular Clubs &amp; Students Activities (Yes / No):</div>
+        <table class="pf-table">
+          <tbody>
+            <tr><td>NSS / NCC Unit: ${yn("")}</td><td>Nasha Mukt Club: ${yn("")}</td><td>Prahari Club: ${yn("")}</td><td>Regular Yoga sessions: ${yn("")}</td></tr>
+            <tr><td>School Safety Club: ${yn("")}</td><td>Health &amp; Wellness Club: ${yn("")}</td><td>Red Ribbon Club: ${yn("")}</td><td>Any other Club: ${fv("", "70px")}</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- PAGE 9: PDF Page 14 — Sections 21–22 + Signatures -->
+      <div class="pf-page">
+        <div class="pf-sec-head">21. Report on Teachers:</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:52%;">Questions</th><th>Answers</th></tr></thead>
+          <tbody>
+            <tr><td>1. How many teachers are writing TC / preparing lesson plans?</td><td>${filled ? esc(a.teachersLessonPlans || "") : ""}</td></tr>
+            <tr><td>2. Are teachers undergoing 50 hours of CPD as mandated by NEP 2020?</td><td>${filled ? esc(a.cpd50Hours || "") : ""}</td></tr>
+            <tr><td>3. What is the present Pupil Teacher Ratio in the school?</td><td></td></tr>
+            <tr><td>4. How many teachers have gone for in-service training? (last year)</td><td>${filled ? esc(a.teachersInService || "") : ""}</td></tr>
+            <tr><td>5. Any innovative practices of teachers that helped students academically?</td><td>${filled ? esc(a.teacherInnovative || "") : ""}</td></tr>
+            <tr><td>6. List the FLN activities going on in school:</td><td>${filled ? esc(a.flnActivities || "") : ""}</td></tr>
+          </tbody>
+        </table>
+
+        <div class="pf-sec-head">22. Report by the HoI / In-Charge:</div>
+        <table class="pf-table">
+          <thead><tr><th style="width:26%;">AREAS</th><th>REPORT</th></tr></thead>
+          <tbody>
+            <tr><th>1. ACADEMIC</th><td style="height:40pt;">${filled ? esc(a.hoiAcademic || "") : ""}</td></tr>
+            <tr><th>2. MAN-POWER</th><td style="height:40pt;">${filled ? esc(a.hoiManpower || "") : ""}</td></tr>
+            <tr><th>3. TEACHER</th><td style="height:40pt;">${filled ? esc(a.hoiTeacher || "") : ""}</td></tr>
+            <tr><th>4. STUDENTS / PARENTS</th><td style="height:40pt;">${filled ? esc(a.hoiStudents || "") : ""}</td></tr>
+            <tr><th>5. PHYSICAL INFRASTRUCTURE</th><td style="height:40pt;">${filled ? esc(a.hoiInfra || "") : ""}</td></tr>
+          </tbody>
+        </table>
+
+        <div class="pf-sec-head">Suggestions and Feedback by the BRC / CRC:</div>
+        <div class="pf-box-text" style="min-height:80pt;">${filled ? esc(a.hoiRemarks || "") : ""}</div>
+
+        <div class="pf-line-field">Date: <span class="pf-val">${esc(fmtDate(visit.scheduledDate))}</span></div>
+        <div class="pf-sig-row-2">
+          <div><div class="pf-sig-line">Signature of HOI</div><div>${esc(school.hoi)}</div></div>
+          <div><div class="pf-sig-line">Signature of BRC / CRC</div><div>${esc(visit.officerName)}</div></div>
+        </div>
+        <div class="pf-note-muted" style="margin-top:14pt;">Mode: ${filled ? "Filled Form" : "Blank Field Form (School details pre-filled)"} · Visit ID: ${esc(visit.id)}</div>
+      </div>`;
+
+    const host = byId("printFormHost");
+    host.innerHTML = html;
+    document.body.classList.add("printing-official-form");
+    const cleanup = () => {
+      document.body.classList.remove("printing-official-form");
+      host.innerHTML = "";
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    setTimeout(() => window.print(), 100);
   }
 
   // --------------------------------------------------------------------------
