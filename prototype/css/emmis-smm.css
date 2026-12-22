@@ -1028,6 +1028,161 @@ body.is-embedded .hide-when-embedded {
   padding: 0.75rem 0.85rem;
 }
 
+.pdf-entry-table-wrap {
+  width: 100%;
+  overflow-x: visible;
+}
+
+.pdf-entry-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.pdf-entry-table th {
+  background: #edf2f9;
+  color: var(--emmis-primary-deep);
+  border: 1px solid #cfd8e5;
+  padding: 0.42rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.pdf-entry-table td {
+  border: 1px solid #e1e6ee;
+  padding: 0.32rem 0.38rem;
+  vertical-align: middle;
+}
+
+.pdf-entry-table .form-control,
+.pdf-entry-table .form-select {
+  min-block-size: 34px;
+  font-size: 0.84rem;
+  padding: 0.24rem 0.48rem;
+}
+
+.pdf-entry-table tr.total-row td {
+  background: #f4f7fc;
+  font-weight: 700;
+  padding: 0.42rem 0.5rem;
+}
+
+/* Mobile-First Stacked Card Transformation — ZERO horizontal scroll on phones! */
+@media (max-width: 767.98px) {
+  .pdf-entry-table,
+  .pdf-entry-table tbody,
+  .pdf-entry-table tr,
+  .pdf-entry-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .pdf-entry-table thead {
+    display: none;
+  }
+
+  .pdf-entry-table tbody tr {
+    border: 1px solid #d4dce8;
+    border-radius: 3px;
+    background: #fff;
+    padding: 0.55rem 0.65rem;
+    margin-bottom: 0.6rem;
+    box-shadow: 0 1px 2px rgba(15, 52, 96, 0.04);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem 0.55rem;
+  }
+
+  .pdf-entry-table tbody tr.total-row {
+    background: #f0f5fc;
+    border-color: var(--emmis-table-head);
+  }
+
+  .pdf-entry-table tbody tr.pdf-empty-row {
+    display: block;
+    background: #fafbfc;
+    padding: 0.6rem;
+    text-align: center;
+  }
+
+  .pdf-entry-table td {
+    border: 0;
+    padding: 0;
+    text-align: left !important;
+    min-width: 0;
+  }
+
+  .pdf-entry-table td.mob-full {
+    grid-column: 1 / -1;
+  }
+
+  .pdf-entry-table td.mob-card-title {
+    grid-column: 1 / -1;
+    font-weight: 700;
+    font-size: 0.84rem;
+    color: var(--emmis-primary-deep);
+    background: #f3f6fb;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 0.35rem 0.5rem;
+    margin: -0.55rem -0.65rem 0.1rem;
+    border-radius: 2px 2px 0 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .pdf-entry-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--emmis-muted);
+    margin-bottom: 0.18rem;
+  }
+
+  .pdf-entry-table td.mob-inline-stat {
+    background: #f8fafc;
+    border: 1px solid #e6ebf2;
+    border-radius: 2px;
+    padding: 0.25rem 0.45rem;
+    font-size: 0.82rem;
+  }
+
+  .pdf-entry-table td.mob-del-cell {
+    grid-column: 1 / -1;
+    text-align: right !important;
+    border-top: 1px dashed #e2e8f0;
+    padding-top: 0.3rem;
+    margin-top: 0.1rem;
+  }
+}
+
+.pdf-yn-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.48rem 0;
+  border-bottom: 1px solid #edf0f5;
+}
+
+.pdf-yn-row:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 767.98px) {
+  .pdf-yn-row {
+    grid-template-columns: 1fr;
+    gap: 0.38rem;
+    padding: 0.65rem 0;
+  }
+  .pdf-yn-row .pdf-yn-rem {
+    grid-column: auto;
+  }
+}
+
 .prefill-box {
   background: #f5f8fd;
   border: 1px dashed #9ab7db;
@@ -1580,9 +1735,19 @@ body.is-embedded .hide-when-embedded {
   .pf-table th,
   .pf-table td {
     border: 1px solid #000;
-    padding: 3.5pt 5pt;
+    padding: 3pt 4.5pt;
     vertical-align: top;
     text-align: left;
+  }
+  .pf-table-compact th,
+  .pf-table-compact td {
+    padding: 2pt 4pt;
+    font-size: 8.2pt;
+    line-height: 1.22;
+  }
+  .pf-keep-together {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
   .pf-table th {
     background: #efefef !important;

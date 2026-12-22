@@ -253,51 +253,78 @@
     </div>
   </div>
 
-  <!-- Live Camera Photo Capture Modal -->
+  <!-- Live Camera Photo Capture Modal (2-Step: Capture -> Geotagged Preview -> Upload) -->
   <div class="modal fade" id="cameraModal" tabindex="-1" aria-labelledby="cameraModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content">
+      <div class="modal-content emmis-modal">
         <div class="modal-header">
-          <h2 class="modal-title h5 fw-bold" id="cameraModalLabel"><i class="bi bi-camera-fill text-primary me-1"></i> Capture Site Photo</h2>
+          <h2 class="modal-title h5 fw-bold" id="cameraModalLabel"><i class="bi bi-camera-fill text-primary me-1"></i> Capture Geo-Tagged Photo</h2>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
           <div class="alert alert-warning py-2 px-3 small mb-2">
             <i class="bi bi-shield-exclamation me-1"></i>
-            Live camera only (gallery disabled). Please respect child privacy when taking photographs.
+            Live camera only (gallery disabled). Every photo is automatically geo-tagged before upload.
           </div>
-          <div class="camera-viewfinder mb-3">
-            <div class="d-flex justify-content-between align-items-center small">
-              <span class="badge bg-danger"><i class="bi bi-record-fill me-1"></i>CAMERA</span>
-              <span class="badge bg-dark bg-opacity-75"><i class="bi bi-geo-alt-fill text-success me-1"></i>LOCATION VERIFIED</span>
+
+          <!-- Step 1: Camera Viewfinder -->
+          <div id="camStageCapture">
+            <div class="camera-viewfinder mb-3">
+              <div class="d-flex justify-content-between align-items-center small">
+                <span class="badge bg-danger"><i class="bi bi-record-fill me-1"></i>LIVE CAMERA</span>
+                <span class="badge bg-dark bg-opacity-75"><i class="bi bi-geo-alt-fill text-success me-1"></i><span id="camDistBadge">GPS VERIFIED</span></span>
+              </div>
+              <div class="camera-reticle my-2">
+                <i class="bi bi-camera fs-1 d-block mb-1 opacity-75"></i>
+                <div class="small fw-medium" id="camTargetLabel">Point camera at school facility</div>
+              </div>
+              <div class="d-flex justify-content-between small opacity-90" style="font-size:.72rem;">
+                <span id="camCoordsText">27.3264, 88.6095</span>
+                <span id="camTimeText">22/12/2026</span>
+              </div>
             </div>
-            <div class="camera-reticle my-2">
-              <i class="bi bi-camera fs-1 d-block mb-1 opacity-75"></i>
-              <div class="small fw-medium">Point camera at school facility</div>
+            <div class="mb-2">
+              <label for="camSectionSelect" class="form-label small">Photo Category</label>
+              <select id="camSectionSelect" class="form-select">
+                <option value="Safe Drinking Water Facility">Safe Drinking Water Facility</option>
+                <option value="Fire Extinguisher">Fire Extinguisher</option>
+                <option value="CWSN-Friendly Toilet & Ramps">CWSN-Friendly Toilet &amp; Ramps</option>
+                <option value="Sanitary Vending & Incinerator">Sanitary Vending &amp; Incinerator</option>
+                <option value="PM POSHAN Kitchen & Menu Board">PM POSHAN Kitchen &amp; Menu Board</option>
+                <option value="Mandatory Wall Displays">Mandatory Wall Displays</option>
+                <option value="Policy & Safety Drill">Policy &amp; Safety Drill</option>
+                <option value="Classroom Observation">Classroom Observation</option>
+                <option value="General Campus / Other">General Campus / Other</option>
+              </select>
             </div>
-            <div class="d-flex justify-content-between small opacity-90" style="font-size:.72rem;">
-              <span id="camCoordsText">27.3264, 88.6095</span>
-              <span id="camTimeText">22 Dec 2026</span>
+            <div class="mb-1">
+              <label for="camCaptionInput" class="form-label small">Caption / Note (Optional)</label>
+              <input type="text" id="camCaptionInput" class="form-control" placeholder="e.g., Condition verified on site">
             </div>
           </div>
-          <div class="mb-2">
-            <label for="camSectionSelect" class="form-label small">Section</label>
-            <select id="camSectionSelect" class="form-select">
-              <option value="Step 4 · Safety & Infra (PDF Sec 9)">Step 4 · Safety &amp; Infrastructure (PDF Sec 9)</option>
-              <option value="Step 3 · PM POSHAN (PDF Sec 7)">Step 3 · PM POSHAN Kitchen &amp; Menu (PDF Sec 7)</option>
-              <option value="Step 5 · Wall Displays (PDF Sec 10)">Step 5 · Mandatory Wall Displays (PDF Sec 10)</option>
-              <option value="Step 5 · Policy & Initiatives (PDF Sec 11)">Step 5 · Policy &amp; Initiatives (PDF Sec 11)</option>
-              <option value="Step 7 · Classroom Observation">Step 7 · Classroom Observation Evidence</option>
-            </select>
-          </div>
-          <div class="mb-1">
-            <label for="camCaptionInput" class="form-label small">Caption / Note</label>
-            <input type="text" id="camCaptionInput" class="form-control" placeholder="e.g., Drinking water station condition">
+
+          <!-- Step 2: Geo-Tagged Photo Preview Before Upload -->
+          <div id="camStagePreview" class="d-none">
+            <div class="border rounded-1 overflow-hidden mb-2 bg-dark">
+              <img id="camPreviewImg" src="" alt="Geo-tagged photo preview" class="w-100 d-block" style="max-height: 300px; object-fit: cover;">
+            </div>
+            <div class="p-2 bg-light border rounded-1 small">
+              <div class="fw-semibold text-success mb-1"><i class="bi bi-patch-check-fill me-1"></i>Geo-Tag Embedded — Review Before Upload</div>
+              <div class="row g-1 text-muted" style="font-size:.76rem;">
+                <div class="col-6"><strong>Category:</strong> <span id="camPrevCat" class="text-dark"></span></div>
+                <div class="col-6"><strong>GPS Accuracy:</strong> <span id="camPrevAcc" class="text-dark">±8 m</span></div>
+                <div class="col-6"><strong>Coordinates:</strong> <span id="camPrevCoords" class="text-dark"></span></div>
+                <div class="col-6"><strong>Captured:</strong> <span id="camPrevTime" class="text-dark"></span></div>
+                <div class="col-12" id="camPrevCaptionWrap"><strong>Caption:</strong> <span id="camPrevCaption" class="text-dark"></span></div>
+              </div>
+            </div>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
-          <button type="button" class="btn btn-success" id="btnShutterCapture"><i class="bi bi-camera me-1"></i> Capture Photo</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-success btn-sm" id="btnShutterCapture"><i class="bi bi-camera me-1"></i> Capture Photo</button>
+          <button type="button" class="btn btn-outline-primary btn-sm d-none" id="btnCamRetake"><i class="bi bi-arrow-counterclockwise me-1"></i> Retake</button>
+          <button type="button" class="btn btn-success btn-sm d-none" id="btnCamConfirmUpload"><i class="bi bi-cloud-arrow-up-fill me-1"></i> Upload Photo</button>
         </div>
       </div>
     </div>
@@ -449,6 +476,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/survey-pdf.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
