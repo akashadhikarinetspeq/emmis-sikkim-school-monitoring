@@ -11,6 +11,7 @@
   const STORAGE_KEY = "emmis_smm_prototype_v9";
   const URL_PARAMS = new URLSearchParams(window.location.search);
   const IS_EMBEDDED = URL_PARAMS.get("embedded") === "1";
+  const EMBEDDED_URL = "index.html?embedded=1&v=20261223a";
   const TODAY = DATA.TODAY_STR || "2026-12-22"; // Simulated "today" matching seed visits
 
   const DEVICE_DIMS = {
@@ -580,7 +581,7 @@
     iframe.style.width = `${dims.w}px`; iframe.style.height = `${dims.h}px`;
     byId("previewDimsBadge").textContent = `${dims.w} × ${dims.h} (${ori})`;
     fitPreviewFrame();
-    if (!iframe.getAttribute("src") || iframe.getAttribute("src") === "about:blank") iframe.setAttribute("src", "index.html?embedded=1");
+    if (!iframe.getAttribute("src") || iframe.getAttribute("src") === "about:blank") iframe.setAttribute("src", EMBEDDED_URL);
   }
 
   function fitPreviewFrame() {
@@ -1517,10 +1518,9 @@
 
   // --------------------------------------------------------------------------
   // SURVEY WIZARD (Powered by window.EMMIS_SURVEY — Full PDF Parity, 10 Steps)
+  // Accessed defensively so login/shell never crashes if cached HTML lags.
   // --------------------------------------------------------------------------
-  const SURVEY = window.EMMIS_SURVEY;
-  const WIZARD_STEPS = SURVEY.WIZARD_STEPS;
-  const OBS_KEYS = SURVEY.OBS_SUB_META.map((m) => m.key);
+  const getSurvey = () => window.EMMIS_SURVEY;
   const OBS_STEP_IDX = 8;
 
   function stepPillIcon(comp) {
@@ -1531,6 +1531,8 @@
   }
 
   function syncComputedTotals(visit, fieldKey) {
+    const SURVEY = getSurvey();
+    if (!SURVEY) return;
     const a = visit.answers || {};
     if (fieldKey.startsWith("st_")) {
       const st = SURVEY.calcStaffTotals(a);
@@ -1549,6 +1551,13 @@
   }
 
   function renderSurvey(root) {
+    const SURVEY = getSurvey();
+    if (!SURVEY) {
+      root.innerHTML = `<div class="alert alert-warning small">Survey module failed to load. Please hard-refresh the page (<strong>Ctrl + Shift + R</strong>).</div>`;
+      return;
+    }
+    const WIZARD_STEPS = SURVEY.WIZARD_STEPS;
+    const OBS_KEYS = SURVEY.OBS_SUB_META.map((m) => m.key);
     const allowed = scopedVisits();
     let visit = getVisit(state.activeVisitId);
     if (!visit || !allowed.some((x) => x.id === visit.id)) {
@@ -1865,6 +1874,9 @@
   }
 
   function refreshWizardPillColors(visit) {
+    const SURVEY = getSurvey();
+    if (!SURVEY) return;
+    const WIZARD_STEPS = SURVEY.WIZARD_STEPS;
     const strip = byId("wizardStepStrip");
     if (strip) {
       strip.querySelectorAll("[data-step]").forEach((btn) => {
@@ -1906,6 +1918,8 @@
   }
 
   function printOfficialForm(visit, school, mode = "filled") {
+    const SURVEY = getSurvey();
+    if (!SURVEY) { showToast("Please hard-refresh the page to print.", "warning"); return; }
     const html = SURVEY.renderOfficialPrintHtml({ visit, school, mode, data: DATA, fmtDate, getDistrict, getBlock, getCRC });
     const host = byId("printFormHost");
     host.innerHTML = html;
