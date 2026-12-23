@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  <link href="css/emmis-smm.css?v=20261223d" rel="stylesheet">
+  <link href="css/emmis-smm.css?v=20261223n" rel="stylesheet">
 </head>
 <body>
 
@@ -522,6 +522,53 @@
     </div>
   </div>
 
+  <!-- Block Surprise Visit & CRC Survey Validation Modal (Separate from CRC Survey) -->
+  <div class="modal fade" id="blockValidationModal" tabindex="-1" aria-labelledby="blockValidationModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+      <div class="modal-content emmis-modal">
+        <div class="modal-header py-2 px-3" style="background:#346cb0;color:#fff;">
+          <h2 class="modal-title h6 fw-bold mb-0" id="blockValidationModalLabel">
+            <i class="bi bi-patch-check-fill me-1"></i> Block Surprise Visit &amp; Survey Validation
+          </h2>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <form id="blockValidationForm">
+          <div class="modal-body small" id="blockValidationBody"></div>
+          <div class="modal-footer py-2 px-3 justify-content-between">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn btn-sm btn-outline-primary d-none" id="btnBvBack"><i class="bi bi-arrow-left me-1"></i> Back</button>
+              <button type="button" class="btn btn-sm btn-primary d-none" id="btnBvDoCheckIn"><i class="bi bi-geo-alt-fill me-1"></i> Check In &amp; Continue</button>
+              <button type="submit" class="btn btn-sm btn-success d-none" id="btnBvSubmit"><i class="bi bi-check2-circle me-1"></i> Save Validation &amp; Feedback</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Consolidated Report Modal (Session / Specific Month / Custom Month Range) -->
+  <div class="modal fade" id="consolidatedReportModal" tabindex="-1" aria-labelledby="consolidatedReportModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+      <div class="modal-content emmis-modal">
+        <div class="modal-header py-2 px-3" style="background:#346cb0;color:#fff;">
+          <h2 class="modal-title h6 fw-bold mb-0" id="consolidatedReportModalLabel">
+            <i class="bi bi-file-earmark-bar-graph me-1"></i> Consolidated Report
+          </h2>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body small" id="consolidatedReportBody"></div>
+        <div class="modal-footer py-2 px-3 justify-content-between">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-sm btn-success" id="btnConsolDownload"><i class="bi bi-file-earmark-excel me-1"></i> Download Excel / CSV</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btnConsolPrint"><i class="bi bi-printer me-1"></i> Print Consolidated Report</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Official Printable Form Host (hidden on screen) -->
   <div id="printFormHost" class="print-form-host" aria-hidden="true"></div>
 
@@ -531,8 +578,8 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="js/data.js?v=20261223d"></script>
-  <script src="js/survey-pdf.js?v=20261223d"></script>
-  <script src="js/app.js?v=20261223d"></script>
+  <script src="js/data.js?v=20261223n"></script>
+  <script src="js/survey-pdf.js?v=20261223n"></script>
+  <script src="js/app.js?v=20261223n"></script>
 </body>
 </html>

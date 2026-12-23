@@ -21,6 +21,7 @@ window.EMMIS_DATA = (function () {
 
   const BLOCKS = [
     { id: 101, districtId: 1, name: "Nandok BAC", officer: "Shri B. Tamang (DD)" },
+    { id: 108, districtId: 1, name: "Martam BAC", officer: "Smt. K. Bhutia (AD)" },
     { id: 102, districtId: 2, name: "Dentam BAC", officer: "Smt. M. Subba (AD)" },
     { id: 103, districtId: 3, name: "Chungthang BAC", officer: "Shri N. Lachenpa (AD)" },
     { id: 104, districtId: 3, name: "Mangan BAC", officer: "Smt. L. Sherpa (AD)" },
@@ -31,6 +32,8 @@ window.EMMIS_DATA = (function () {
 
   const CRCS = [
     { code: "ES23A0001114", name: "PM SHRI Sir Tashi Namgyal GSSS", districtId: 1, blockId: 101, crcc: "Smt. T. Wangchuk (CRCC)", deptEdnCount: 4, totalCount: 19 },
+    { code: "ES23A0001190", name: "GSS, Ranipool", districtId: 1, blockId: 101, crcc: "Shri R. Rai (CRCC)", deptEdnCount: 3, totalCount: 6 },
+    { code: "ES23A0001195", name: "PM SHRI GSSS, Martam", districtId: 1, blockId: 108, crcc: "Smt. P. Sherpa (CRCC)", deptEdnCount: 3, totalCount: 5 },
     { code: "ES21A0000059", name: "PM SHRI GSSS, Dentam", districtId: 2, blockId: 102, crcc: "Shri R. Subba (CRCC)", deptEdnCount: 12, totalCount: 14 },
     { code: "ES23A0001294", name: "Lt Lopen T.T. Lachenpa GSS, Lachen", districtId: 3, blockId: 103, crcc: "Shri D. Lachenpa (CRCC)", deptEdnCount: 1, totalCount: 1 },
     { code: "ES23A0000619", name: "GSS, Singhik", districtId: 3, blockId: 104, crcc: "Smt. C. Lepcha (CRCC)", deptEdnCount: 0, totalCount: 2 },
@@ -38,6 +41,28 @@ window.EMMIS_DATA = (function () {
     { code: "ES23A0001141", name: "GSS, Rong", districtId: 4, blockId: 105, crcc: "Smt. P. Rai (CRCC)", deptEdnCount: 1, totalCount: 1 },
     { code: "ES23A0000501", name: "PM SHRI GSSS, Rhenock Pakyong", districtId: 5, blockId: 106, crcc: "Shri M. Gautam (CRCC)", deptEdnCount: 0, totalCount: 4 },
     { code: "ES21A0000192", name: "GSSS, Bariakhop", districtId: 6, blockId: 107, crcc: "Smt. N. Gurung (CRCC)", deptEdnCount: 1, totalCount: 4 }
+  ];
+
+  // Official Sikkim Gazette Notification (No. 480/Adm/Edn, dated 05/09/2026) — Traffic-Light Definitions
+  const TRAFFIC_LIGHT_DEFS = [
+    {
+      level: "green",
+      label: "Green",
+      shortTitle: "Good Practice / No Intervention Required",
+      description: "School is functioning well across academic, manpower, safety, and hygiene indicators with no major gaps requiring external intervention."
+    },
+    {
+      level: "yellow",
+      label: "Yellow",
+      shortTitle: "Improvement Required / School-Level Action",
+      description: "Minor gaps, maintenance needs, or EMMIS data mismatches identified that the HoI and school team can resolve at the school level."
+    },
+    {
+      level: "red",
+      label: "Red",
+      shortTitle: "Critical Issue / Block, District or State-Level Intervention",
+      description: "Urgent issues (e.g., unsafe drinking water, poor meal quality, severe staff shortage, or critical safety risks) requiring higher-authority intervention."
+    }
   ];
 
   const SCHOOLS = [
@@ -124,6 +149,50 @@ window.EMMIS_DATA = (function () {
       mgmtType: "Government", mgmtName: "Department of Education", category: "SS", stage: "Secondary (IX-XII)",
       hoi: "Smt. A. Subba", hoiPhone: "98320-22112", lat: 27.3220, lng: 88.6075, hasGIS: true,
       emmis: { teachers: 22, nonTeaching: 5, enrollment: 410, attendanceToday: 392, fireExtinguishers: 10, boysToilet: 4, girlsToilet: 4, computers: 20, cwsnToilet: true, drinkingWater: true, smcFormed: true, sdpPrepared: true }
+    },
+    // Gangtok -> Nandok BAC -> 2nd Cluster: GSS, Ranipool
+    {
+      code: "ES23A0001190", udise: "11010100301", name: "GSS, Ranipool",
+      districtId: 1, blockId: 101, crcCode: "ES23A0001190",
+      mgmtType: "Government", mgmtName: "Department of Education", category: "SS", stage: "Secondary (IX-XII)",
+      hoi: "Shri S. Lepcha", hoiPhone: "98320-22301", lat: 27.2876, lng: 88.5872, hasGIS: true,
+      emmis: { teachers: 19, nonTeaching: 4, enrollment: 315, attendanceToday: 294, fireExtinguishers: 8, boysToilet: 3, girlsToilet: 4, computers: 14, cwsnToilet: true, drinkingWater: true, smcFormed: true, sdpPrepared: true }
+    },
+    {
+      code: "ES23A0001191", udise: "11010100302", name: "GPS 6th Mile",
+      districtId: 1, blockId: 101, crcCode: "ES23A0001190",
+      mgmtType: "Government", mgmtName: "Department of Education", category: "PS", stage: "Foundational & Prep (Pre-V)",
+      hoi: "Smt. B. Tamang", hoiPhone: "98320-22302", lat: 27.2990, lng: 88.5945, hasGIS: true,
+      emmis: { teachers: 7, nonTeaching: 1, enrollment: 84, attendanceToday: 75, fireExtinguishers: 3, boysToilet: 1, girlsToilet: 1, computers: 2, cwsnToilet: false, drinkingWater: true, smcFormed: true, sdpPrepared: false }
+    },
+    {
+      code: "ES23A0001192", udise: "11010100303", name: "JHS Marchak",
+      districtId: 1, blockId: 101, crcCode: "ES23A0001190",
+      mgmtType: "Government", mgmtName: "Department of Education", category: "JHS", stage: "Middle (VI-VIII)",
+      hoi: "Shri H. Chettri", hoiPhone: "98320-22303", lat: 27.2742, lng: 88.5818, hasGIS: true,
+      emmis: { teachers: 10, nonTeaching: 2, enrollment: 148, attendanceToday: 132, fireExtinguishers: 4, boysToilet: 2, girlsToilet: 2, computers: 6, cwsnToilet: false, drinkingWater: false, smcFormed: true, sdpPrepared: true }
+    },
+    // Gangtok -> 2nd Block: Martam BAC -> PM SHRI GSSS, Martam
+    {
+      code: "ES23A0001195", udise: "11010200101", name: "PM SHRI GSSS, Martam",
+      districtId: 1, blockId: 108, crcCode: "ES23A0001195",
+      mgmtType: "Government", mgmtName: "Department of Education", category: "SSS", stage: "Secondary (IX-XII)",
+      hoi: "Smt. D. Bhutia", hoiPhone: "98320-22401", lat: 27.2650, lng: 88.5450, hasGIS: true,
+      emmis: { teachers: 26, nonTeaching: 5, enrollment: 440, attendanceToday: 412, fireExtinguishers: 10, boysToilet: 4, girlsToilet: 4, computers: 20, cwsnToilet: true, drinkingWater: true, smcFormed: true, sdpPrepared: true }
+    },
+    {
+      code: "ES23A0001196", udise: "11010200102", name: "GPS Nazitam",
+      districtId: 1, blockId: 108, crcCode: "ES23A0001195",
+      mgmtType: "Government", mgmtName: "Department of Education", category: "PS", stage: "Foundational & Prep (Pre-V)",
+      hoi: "Shri T. Sherpa", hoiPhone: "98320-22402", lat: 27.2610, lng: 88.5390, hasGIS: true,
+      emmis: { teachers: 6, nonTeaching: 1, enrollment: 72, attendanceToday: 65, fireExtinguishers: 2, boysToilet: 1, girlsToilet: 1, computers: 2, cwsnToilet: false, drinkingWater: true, smcFormed: true, sdpPrepared: true }
+    },
+    {
+      code: "ES23A0001197", udise: "11010200103", name: "JHS Song",
+      districtId: 1, blockId: 108, crcCode: "ES23A0001195",
+      mgmtType: "Government", mgmtName: "Department of Education", category: "JHS", stage: "Middle (VI-VIII)",
+      hoi: "Smt. R. Gurung", hoiPhone: "98320-22403", lat: 27.2715, lng: 88.5290, hasGIS: true,
+      emmis: { teachers: 11, nonTeaching: 2, enrollment: 154, attendanceToday: 141, fireExtinguishers: 5, boysToilet: 2, girlsToilet: 2, computers: 8, cwsnToilet: true, drinkingWater: true, smcFormed: true, sdpPrepared: true }
     },
     {
       code: "ES21A0000059", udise: "11020100101", name: "PM SHRI GSSS, Dentam",
@@ -215,7 +284,8 @@ window.EMMIS_DATA = (function () {
       status: "Submitted", visitType: "Regular Monitoring",
       checkedIn: true, checkInLat: 27.3388, checkInLng: 88.6137, checkInDistanceM: 14, checkInTime: "2026-12-08 09:50 AM",
       trafficLight: "green",
-      photos: [{ id: "PH-3", section: "Sec 9 · Safety & Infra", lat: 27.3388, lng: 88.6137, acc: "7m", time: "2026-12-08 10:15 AM", caption: "Smart classroom & drinking water facility", color: "#147a3f" }],
+      trafficLightRemark: "Smart classrooms, science lab, drinking water, and teacher diaries all maintained well.",
+      photos: [{ id: "PH-3", section: "Safe Drinking Water Facility", lat: 27.3388, lng: 88.6137, acc: "7m", time: "2026-12-08 10:15 AM", caption: "Smart classroom & drinking water facility", color: "#147a3f" }],
       answers: { teacherName: "Shri Karma Bhutia", subject: "Physics", topic: "Optics Lab", obsClass: "Class XI", teachersActual: 48, fireExtinguishersActual: 18, drinkingWaterActual: "Yes", cwsnToiletActual: "Yes", obsStrength: "Strong hands-on lab demonstration." },
       customAnswers: {}
     },
@@ -256,7 +326,9 @@ window.EMMIS_DATA = (function () {
       scheduledDate: "2026-12-05", officerName: "Smt. T. Wangchuk (CRCC)", officerRole: "crc",
       status: "Submitted", visitType: "Regular Monitoring",
       checkedIn: true, checkInLat: 27.3145, checkInLng: 88.6042, checkInDistanceM: 16, checkInTime: "05/12/2026 09:58 AM",
-      trafficLight: "yellow", photos: [],
+      trafficLight: "yellow",
+      trafficLightRemark: "Minor teaching staff mismatch (20 vs 21 in EMMIS); HoI instructed to update records.",
+      photos: [],
       answers: { teacherName: "Smt. K. Rai", subject: "English", obsClass: "Class X", teachersActual: 20, fireExtinguishersActual: 8, drinkingWaterActual: "Yes", cwsnToiletActual: "Yes" },
       customAnswers: {}
     },
@@ -362,6 +434,44 @@ window.EMMIS_DATA = (function () {
       checkedIn: true, checkInLat: 27.1451, checkInLng: 88.2032, checkInDistanceM: 21, checkInTime: "2026-12-09 10:02 AM",
       trafficLight: "green",
       photos: [], answers: { teachersActual: 24, fireExtinguishersActual: 8, drinkingWaterActual: "Yes", cwsnToiletActual: "Yes" }, customAnswers: {}
+    },
+    // Gangtok -> Nandok BAC -> Ranipool Cluster visits
+    {
+      id: "VIS-2627-0130", schoolCode: "ES23A0001190", visitNo: 1, session: "2026-27",
+      scheduledDate: "2026-12-07", officerName: "Shri R. Rai (CRCC)", officerRole: "crc",
+      status: "Submitted", visitType: "Regular Monitoring",
+      checkedIn: true, checkInLat: 27.2877, checkInLng: 88.5873, checkInDistanceM: 15, checkInTime: "07/12/2026 10:00 AM",
+      trafficLight: "green",
+      trafficLightRemark: "Clean premises, regular assemblies, and updated EMMIS registers.",
+      photos: [], answers: { teacherName: "Shri A. Gurung", subject: "Maths", obsClass: "Class IX", teachersActual: 19, fireExtinguishersActual: 8, drinkingWaterActual: "Yes", cwsnToiletActual: "Yes" }, customAnswers: {}
+    },
+    {
+      id: "VIS-2627-0131", schoolCode: "ES23A0001192", visitNo: 1, session: "2026-27",
+      scheduledDate: "2026-12-11", officerName: "Shri R. Rai (CRCC)", officerRole: "crc",
+      status: "Submitted", visitType: "Regular Monitoring",
+      checkedIn: true, checkInLat: 27.2743, checkInLng: 88.5819, checkInDistanceM: 18, checkInTime: "11/12/2026 10:22 AM",
+      trafficLight: "red",
+      trafficLightRemark: "Safe drinking water tap non-functional; requires urgent Block Engineering intervention.",
+      photos: [], answers: { teacherName: "Smt. M. Rai", subject: "Science", obsClass: "Class VI", teachersActual: 10, fireExtinguishersActual: 4, drinkingWaterActual: "No", cwsnToiletActual: "No" }, customAnswers: {}
+    },
+    // Gangtok -> Martam BAC -> Martam Cluster visits
+    {
+      id: "VIS-2627-0135", schoolCode: "ES23A0001195", visitNo: 1, session: "2026-27",
+      scheduledDate: "2026-12-06", officerName: "Smt. P. Sherpa (CRCC)", officerRole: "crc",
+      status: "Submitted", visitType: "Regular Monitoring",
+      checkedIn: true, checkInLat: 27.2651, checkInLng: 88.5451, checkInDistanceM: 12, checkInTime: "06/12/2026 09:50 AM",
+      trafficLight: "green",
+      trafficLightRemark: "Strong PM POSHAN kitchen hygiene and active eco club.",
+      photos: [], answers: { teacherName: "Shri K. Lepcha", subject: "Physics", obsClass: "Class XII", teachersActual: 26, fireExtinguishersActual: 10, drinkingWaterActual: "Yes", cwsnToiletActual: "Yes" }, customAnswers: {}
+    },
+    {
+      id: "VIS-2627-0136", schoolCode: "ES23A0001196", visitNo: 1, session: "2026-27",
+      scheduledDate: "2026-12-13", officerName: "Smt. P. Sherpa (CRCC)", officerRole: "crc",
+      status: "Submitted", visitType: "Regular Monitoring",
+      checkedIn: true, checkInLat: 27.2611, checkInLng: 88.5392, checkInDistanceM: 14, checkInTime: "13/12/2026 10:15 AM",
+      trafficLight: "yellow",
+      trafficLightRemark: "CWSN ramp minor repair needed; HoI assured completion within 2 weeks.",
+      photos: [], answers: { teacherName: "Smt. L. Chettri", subject: "EVS", obsClass: "Class IV", teachersActual: 6, fireExtinguishersActual: 2, drinkingWaterActual: "Yes", cwsnToiletActual: "No" }, customAnswers: {}
     },
 
     // 2025-26 (Archived)
@@ -557,11 +667,56 @@ window.EMMIS_DATA = (function () {
     { key: "permissions", label: "Permission Matrix" }
   ];
 
+  const INITIAL_BLOCK_VALIDATIONS = [
+    {
+      id: "BV-2627-001",
+      session: "2026-27",
+      crcVisitId: "VIS-2627-0102",
+      schoolCode: "ES23A0001114",
+      blockId: 101,
+      officerName: "Shri B. Tamang (DD)",
+      visitDate: "2026-12-16",
+      checkInTime: "16/12/2026 11:10 AM",
+      checkInLat: 27.3389,
+      checkInLng: 88.6138,
+      checkInDistanceM: 18,
+      crcOfficerName: "Smt. T. Wangchuk (CRCC)",
+      crcTrafficLight: "green",
+      validationStatus: "Fully Verified / Accurate",
+      trafficLight: "green",
+      trafficLightRemark: "Verified during surprise visit; lab setup, teacher attendance, and drinking water match CRCC report.",
+      feedbackToCrc: "Excellent, thorough classroom observation and accurate EMMIS verification. Continue mentoring peer schools in the cluster.",
+      overallFeedback: "School is maintaining exemplary academic standards and clean campus infrastructure. Share best practices at the next Block Review Meeting.",
+      createdAt: "16/12/2026 12:05 PM"
+    },
+    {
+      id: "BV-2627-002",
+      session: "2026-27",
+      crcVisitId: "VIS-2627-0114",
+      schoolCode: "ES23A0001120",
+      blockId: 101,
+      officerName: "Shri B. Tamang (DD)",
+      visitDate: "2026-12-18",
+      checkInTime: "18/12/2026 10:35 AM",
+      checkInLat: 27.3146,
+      checkInLng: 88.6043,
+      checkInDistanceM: 24,
+      crcOfficerName: "Smt. T. Wangchuk (CRCC)",
+      crcTrafficLight: "yellow",
+      validationStatus: "Discrepancy Found (Needs Revision)",
+      trafficLight: "red",
+      trafficLightRemark: "2 fire extinguishers found expired & drinking water filter stopped working — escalated to Red for immediate Block support.",
+      feedbackToCrc: "Please re-check physical fire extinguisher expiry dates and drinking water filtration unit during every visit, not only count availability.",
+      overallFeedback: "Staff mismatch confirmed (20 actual vs 21 EMMIS). Urgent repair initiated for water purifier; extinguishers scheduled for refill.",
+      createdAt: "18/12/2026 11:45 AM"
+    }
+  ];
+
   const INITIAL_PERMISSIONS = {
-    hq:       { dashboard: ["view","export"], schools: ["view","edit"], schedule: [], visits: ["view"], att: ["view","escalate"], reports: ["view","export"], config: ["view","edit"], formBuilder: ["view","edit"], permissions: ["view","edit"] },
-    district: { dashboard: ["view","export"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","escalate","close"], reports: ["view","export"], config: ["view"], formBuilder: [], permissions: [] },
-    block:    { dashboard: ["view","export"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","create","escalate","close"], reports: ["view","export"], config: ["view"], formBuilder: [], permissions: [] },
-    crc:      { dashboard: ["view"], schools: ["view"], schedule: ["view","create","edit"], visits: ["view","create","edit"], att: ["view","create"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
+    hq:       { dashboard: ["view","export"], schools: ["view","edit"], schedule: [], visits: ["view"], att: ["view","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
+    district: { dashboard: ["view","export"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
+    block:    { dashboard: ["view","export"], schools: ["view"], schedule: [], visits: ["view","validate"], att: ["view","create","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
+    crc:      { dashboard: ["view"], schools: ["view"], schedule: ["view","create","edit"], visits: ["view","create","edit"], att: ["view","create","updateATR","close","escalate"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
     school:   { dashboard: ["view"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","updateATR"], reports: ["view"], config: [], formBuilder: [], permissions: [] }
   };
 
@@ -590,6 +745,8 @@ window.EMMIS_DATA = (function () {
     SCHOOLS,
     INITIAL_VISITS,
     INITIAL_ATTS,
+    INITIAL_BLOCK_VALIDATIONS,
+    TRAFFIC_LIGHT_DEFS,
     INITIAL_DYNAMIC_FIELDS,
     ROLE_LABELS,
     PERMISSION_MODULES,

@@ -8,10 +8,10 @@
   "use strict";
 
   const DATA = window.EMMIS_DATA;
-  const STORAGE_KEY = "emmis_smm_prototype_v9";
+  const STORAGE_KEY = "emmis_smm_prototype_v10";
   const URL_PARAMS = new URLSearchParams(window.location.search);
   const IS_EMBEDDED = URL_PARAMS.get("embedded") === "1";
-  const EMBEDDED_URL = "index.html?embedded=1&v=20261223d";
+  const EMBEDDED_URL = "index.html?embedded=1&v=20261223n";
   const TODAY = DATA.TODAY_STR || "2026-12-22"; // Simulated "today" matching seed visits
 
   const DEVICE_DIMS = {
@@ -56,6 +56,7 @@
       schools: structuredClone(DATA.SCHOOLS),
       visits: structuredClone(DATA.INITIAL_VISITS),
       atts: structuredClone(DATA.INITIAL_ATTS),
+      blockValidations: structuredClone(DATA.INITIAL_BLOCK_VALIDATIONS || []),
       dynamicFields: structuredClone(DATA.INITIAL_DYNAMIC_FIELDS),
       permissions: structuredClone(DATA.INITIAL_PERMISSIONS),
       auditLog: [
@@ -85,8 +86,26 @@
         if (!parsed.previewOrientation) parsed.previewOrientation = "portrait";
         if (parsed.session && !DATA.ROLE_LABELS[parsed.session.role]) parsed.session = null;
         if (!DATA.ROLE_LABELS[parsed.selectedLoginRole]) parsed.selectedLoginRole = "hq";
-        if (parsed.permissions?.crc && (!parsed.permissions.crc.reports || parsed.permissions.crc.reports.length === 0)) {
-          parsed.permissions.crc.reports = ["view", "export"];
+        if (!Array.isArray(parsed.blockValidations)) {
+          parsed.blockValidations = structuredClone(DATA.INITIAL_BLOCK_VALIDATIONS || []);
+        }
+        if (parsed.permissions?.crc) {
+          if (!parsed.permissions.crc.reports || parsed.permissions.crc.reports.length === 0) parsed.permissions.crc.reports = ["view", "export"];
+          if (!parsed.permissions.crc.att?.includes("updateATR")) parsed.permissions.crc.att = ["view","create","updateATR","close","escalate"];
+        }
+        if (parsed.permissions?.block) {
+          if (parsed.permissions.block.visits && !parsed.permissions.block.visits.includes("validate")) {
+            parsed.permissions.block.visits.push("validate");
+          }
+          parsed.permissions.block.config = [];
+        }
+        if (parsed.permissions?.district) {
+          parsed.permissions.district.config = [];
+        }
+        if (parsed.permissions?.hq) {
+          parsed.permissions.hq.config = [];
+          parsed.permissions.hq.formBuilder = [];
+          parsed.permissions.hq.permissions = [];
         }
         if (!parsed.crcReportFilter) {
           parsed.crcReportFilter = { search: "", period: "year", fromDate: "", toDate: "", status: "all", category: "all", checkIn: "all", page: 1, pageSize: 5 };
@@ -228,7 +247,101 @@
     return state.visits.find((v) => allowed.has(v.schoolCode) && v.scheduledDate === dateStr);
   }
 
-  const showHealth = () => state.session && state.session.role !== "crc";
+  // Show Green / Yellow / Red status reporting at ALL stakeholder levels including CRCC
+  const showHealth = () => !!state.session;
+
+  function getLatestValidationForVisit(visitId) {
+    if (!visitId) return null;
+    const list = (state.blockValidations || []).filter((bv) => bv.crcVisitId === visitId);
+    if (!list.length) return null;
+    return list.sort((a, b) => String(b.visitDate).localeCompare(String(a.visitDate)))[0];
+  }
+
+  function scopedBlockValidations(yearId = state.selectedYear) {
+    const allowed = new Set(scopedSchools().map((x) => x.code));
+    return (state.blockValidations || []).filter((bv) => bv.session === yearId && allowed.has(bv.schoolCode));
+  }
+
+  function getTLDef(level) {
+    return (DATA.TRAFFIC_LIGHT_DEFS || []).find((d) => d.level === level) || null;
+  }
+
+  function validationVerdictBadge(verdict) {
+    const v = String(verdict || "");
+    if (v.startsWith("Fully")) return `<span class="badge text-bg-success"><i class="bi bi-patch-check-fill me-1"></i>${esc(v)}</span>`;
+    if (v.startsWith("Partially")) return `<span class="badge text-bg-warning text-dark"><i class="bi bi-exclamation-circle me-1"></i>${esc(v)}</span>`;
+    return `<span class="badge text-bg-danger"><i class="bi bi-exclamation-octagon-fill me-1"></i>${esc(v)}</span>`;
+  }
+
+  // Block Validation is optional (random check). If a submitted visit has a Block Validation,
+  // Block's rating & remark get priority over CRCC's original rating everywhere!
+  function getEffectiveVisitRating(visit) {
+    if (!visit) return { level: null, remark: "", source: null, validation: null, crcLevel: null };
+    const bv = getLatestValidationForVisit(visit.id);
+    if (bv && bv.trafficLight) {
+      return {
+        level: bv.trafficLight,
+        remark: bv.trafficLightRemark || "",
+        source: "block",
+        validation: bv,
+        crcLevel: visit.trafficLight || null
+      };
+    }
+    return {
+      level: visit.trafficLight || null,
+      remark: visit.trafficLightRemark || "",
+      source: visit.trafficLight ? "crc" : null,
+      validation: bv || null,
+      crcLevel: visit.trafficLight || null
+    };
+  }
+
+  function renderBlockValidationBannerHtml(visit) {
+    if (!visit || visit.status !== "Submitted") return "";
+    const bv = getLatestValidationForVisit(visit.id);
+    const isBlock = state.session?.role === "block" && !isArchiveYear();
+    if (!bv && !isBlock) return "";
+
+    if (!bv && isBlock) {
+      return `<div class="bv-feedback-card mb-3 no-print d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="small">
+          <div class="fw-bold text-primary"><i class="bi bi-patch-check me-1"></i>Optional Random Block Surprise Visit</div>
+          <div class="text-muted">Block validation is optional. You may randomly check this school to verify <strong>${esc(visit.officerName)}</strong>'s submitted survey — if validated, Block rating gets priority.</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary" data-start-bv="${esc(visit.id)}"><i class="bi bi-geo-alt-fill me-1"></i>Surprise Visit / Validate</button>
+      </div>`;
+    }
+
+    const cls = bv.trafficLight === "red" ? "is-red" : bv.trafficLight === "yellow" ? "is-yellow" : "is-green";
+    return `<div class="bv-feedback-card ${cls} mb-3 no-print">
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+        <div>
+          <div class="fw-bold small text-dark"><i class="bi bi-patch-check-fill text-primary me-1"></i>Block Validation &amp; Feedback <span class="text-muted fw-normal">(${esc(bv.id)} · Priority Rating Active)</span></div>
+          <div class="text-muted" style="font-size:.74rem;">Validated by <strong>${esc(bv.officerName)}</strong> on <strong>${esc(fmtDate(bv.visitDate))}</strong> (GPS verified: ${esc(bv.checkInDistanceM)}m)</div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-1">
+          ${validationVerdictBadge(bv.validationStatus)}
+          ${trafficBadge(bv.trafficLight, "block")}
+          ${isBlock ? `<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" style="min-block-size:26px;font-size:.72rem;" data-start-bv="${esc(visit.id)}"><i class="bi bi-plus-lg me-1"></i>Re-Validate</button>` : ""}
+        </div>
+      </div>
+      <div class="row g-2 small">
+        <div class="col-md-6">
+          <div class="p-2 bg-white border rounded-1 h-100">
+            <div class="fw-semibold text-primary mb-1" style="font-size:.74rem;"><i class="bi bi-chat-left-quote me-1"></i>Feedback to CRCC (${esc(bv.crcOfficerName || visit.officerName)})</div>
+            <div>${esc(bv.feedbackToCrc || "—")}</div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="p-2 bg-white border rounded-1 h-100">
+            <div class="fw-semibold text-dark mb-1" style="font-size:.74rem;"><i class="bi bi-clipboard2-check me-1"></i>Overall Survey Feedback &amp; Status Remark</div>
+            <div>${esc(bv.overallFeedback || "—")}</div>
+            ${bv.trafficLightRemark ? `<div class="text-muted mt-1" style="font-size:.74rem;"><strong>Status Remark:</strong> ${esc(bv.trafficLightRemark)}</div>` : ""}
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
 
   // Monthly progress calculations for scoped schools
   function monthlyProgressStats(ym = state.selectedMonth) {
@@ -263,7 +376,9 @@
     const ongoing = vs.find((v) => v.status.startsWith("Draft"));
     const todayVisit = vs.find((v) => v.scheduledDate === TODAY && v.status !== "Submitted");
     const upcoming = vs.find((v) => v.scheduledDate >= TODAY && v.status === "Scheduled");
-    const latestWithTL = [...vs].filter((v) => v.trafficLight).sort((a, b) => String(b.scheduledDate).localeCompare(String(a.scheduledDate)))[0];
+    // Always consider the school's LATEST SUBMITTED survey; if Block validated, Block rating gets priority!
+    const latestSubmitted = [...submitted].sort((a, b) => String(b.scheduledDate).localeCompare(String(a.scheduledDate)))[0] || null;
+    const eff = getEffectiveVisitRating(latestSubmitted);
     return {
       allVisits: vs,
       visitsCount: vs.length,
@@ -271,7 +386,11 @@
       ongoingVisit: ongoing || null,
       todayVisit: todayVisit || null,
       upcomingVisit: upcoming || null,
-      trafficLight: latestWithTL ? latestWithTL.trafficLight : null
+      latestSubmitted,
+      trafficLight: eff.level,
+      trafficSource: eff.source,
+      trafficRemark: eff.remark,
+      validation: eff.validation
     };
   }
 
@@ -302,6 +421,80 @@
     return state.atts.filter((a) => a.session === yearId && allowed.has(a.schoolCode));
   }
 
+  // Cascading location filter helpers by role:
+  // HQ -> District, Block, CRC | District -> Block, CRC | Block -> CRC
+  function ensureLocFilter(obj) {
+    if (!obj.districtId) obj.districtId = "all";
+    if (!obj.blockId) obj.blockId = "all";
+    if (!obj.crcCode) obj.crcCode = "all";
+    return obj;
+  }
+
+  function matchesLocationFilter(school, obj) {
+    if (!school) return false;
+    const role = state.session?.role;
+    if (role === "hq" && obj.districtId && obj.districtId !== "all" && Number(school.districtId) !== Number(obj.districtId)) return false;
+    if ((role === "hq" || role === "district") && obj.blockId && obj.blockId !== "all" && Number(school.blockId) !== Number(obj.blockId)) return false;
+    if ((role === "hq" || role === "district" || role === "block") && obj.crcCode && obj.crcCode !== "all" && school.crcCode !== obj.crcCode) return false;
+    return true;
+  }
+
+  function renderLocationFilterFields(obj, prefix) {
+    ensureLocFilter(obj);
+    const role = state.session?.role;
+    if (role === "crc" || role === "school") return "";
+
+    let html = "";
+    if (role === "hq") {
+      html += `<div class="col-6 col-md-2">
+        <label class="form-label small mb-1" for="${prefix}Dist">District</label>
+        <select id="${prefix}Dist" class="form-select">
+          <option value="all">All Districts</option>
+          ${DATA.DISTRICTS.map((d) => `<option value="${d.id}" ${String(obj.districtId) === String(d.id) ? "selected" : ""}>${esc(d.name)}</option>`).join("")}
+        </select>
+      </div>`;
+    }
+
+    if (role === "hq" || role === "district") {
+      const blocks = DATA.BLOCKS.filter((b) => {
+        if (role === "district") return b.districtId === Number(state.session.districtId);
+        return obj.districtId === "all" || b.districtId === Number(obj.districtId);
+      });
+      html += `<div class="col-6 col-md-2">
+        <label class="form-label small mb-1" for="${prefix}Block">Block</label>
+        <select id="${prefix}Block" class="form-select">
+          <option value="all">All Blocks</option>
+          ${blocks.map((b) => `<option value="${b.id}" ${String(obj.blockId) === String(b.id) ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
+        </select>
+      </div>`;
+    }
+
+    const crcs = DATA.CRCS.filter((c) => {
+      if (role === "block") return c.blockId === Number(state.session.blockId);
+      if (obj.blockId !== "all") return c.blockId === Number(obj.blockId);
+      if (role === "district") return c.districtId === Number(state.session.districtId);
+      return obj.districtId === "all" || c.districtId === Number(obj.districtId);
+    });
+    html += `<div class="col-12 col-md-3">
+      <label class="form-label small mb-1" for="${prefix}Crc">Cluster (CRC)</label>
+      <select id="${prefix}Crc" class="form-select">
+        <option value="all">All Clusters</option>
+        ${crcs.map((c) => `<option value="${c.code}" ${obj.crcCode === c.code ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
+      </select>
+    </div>`;
+
+    return html;
+  }
+
+  function bindLocationFilterFields(obj, prefix, onChange) {
+    const dEl = byId(`${prefix}Dist`);
+    if (dEl) dEl.onchange = (e) => { obj.districtId = e.target.value; obj.blockId = "all"; obj.crcCode = "all"; onChange(); };
+    const bEl = byId(`${prefix}Block`);
+    if (bEl) bEl.onchange = (e) => { obj.blockId = e.target.value; obj.crcCode = "all"; onChange(); };
+    const cEl = byId(`${prefix}Crc`);
+    if (cEl) cEl.onchange = (e) => { obj.crcCode = e.target.value; onChange(); };
+  }
+
   function visitEventClass(v) {
     if (v.status === "Submitted") return "ev-completed";
     if (v.status === "Pending Submit") return "ev-pending-submit";
@@ -320,6 +513,8 @@
   }
 
   function visitPillTooltip(v) {
+    const isCrc = state.session && state.session.role === "crc";
+    if (!isCrc) return `${fmtDate(v.scheduledDate)} — ${v.status} (Click to view, read-only)`;
     if (v.status === "Submitted") return `${fmtDate(v.scheduledDate)} — Submitted (Click to view, read-only)`;
     if (v.status === "Pending Submit") return `${fmtDate(v.scheduledDate)} — Date passed, checked in but NOT submitted (Click to resume & submit)`;
     if (v.status.startsWith("Draft")) return `${fmtDate(v.scheduledDate)} — Ongoing draft (Click to resume survey)`;
@@ -332,10 +527,11 @@
     return `${fmtDate(v.scheduledDate)} — Scheduled`;
   }
 
-  function trafficBadge(level) {
-    if (level === "green") return `<span class="tl-badge tl-green"><span class="tl-dot"></span>Green</span>`;
-    if (level === "yellow") return `<span class="tl-badge tl-yellow"><span class="tl-dot"></span>Yellow</span>`;
-    if (level === "red") return `<span class="tl-badge tl-red"><span class="tl-dot"></span>Red</span>`;
+  function trafficBadge(level, source = null) {
+    const srcTag = source === "block" ? ` <span class="ms-1 px-1 rounded-1" style="background:#346cb0;color:#fff;font-size:.6rem;font-weight:700;" title="Block-validated rating (takes priority over CRCC)">B</span>` : "";
+    if (level === "green") return `<span class="tl-badge tl-green"><span class="tl-dot"></span>Green${srcTag}</span>`;
+    if (level === "yellow") return `<span class="tl-badge tl-yellow"><span class="tl-dot"></span>Yellow${srcTag}</span>`;
+    if (level === "red") return `<span class="tl-badge tl-red"><span class="tl-dot"></span>Red${srcTag}</span>`;
     return `<span class="tl-badge tl-neutral"><span class="tl-dot"></span>Not Visited</span>`;
   }
 
@@ -406,23 +602,68 @@
   }
 
   // Reusable Smart Cluster Schools Table (NO Action column, overflow-safe pills, real Bootstrap Popover!)
+  function renderTrafficLegendStrip() {
+    return `<div class="legend-strip" aria-label="School status color legend">
+      <span><span class="legend-dot" style="background:#16a34a;"></span><strong>Green:</strong> Good Practice</span>
+      <span><span class="legend-dot" style="background:#d97706;"></span><strong>Yellow:</strong> School-Level Action</span>
+      <span><span class="legend-dot" style="background:#dc2626;"></span><strong>Red:</strong> Higher-Level Intervention</span>
+      <span><span class="legend-dot" style="background:#94a3b8;"></span><strong>Not Visited</strong></span>
+      <span><span class="px-1 rounded-1 me-1" style="background:#346cb0;color:#fff;font-size:.6rem;font-weight:700;">B</span><strong>Block Validated</strong> (priority over CRCC)</span>
+    </div>`;
+  }
+
+  function renderVisitStatusLegendStrip(forRole = state.session?.role) {
+    return `<div class="legend-strip" aria-label="Visit and status legend">
+      ${forRole === "crc"
+        ? `<span><span class="legend-dot" style="background:#16a34a;"></span><strong>Submitted</strong> (View)</span>
+           <span><span class="legend-dot" style="background:#0284c7;"></span><strong>Ongoing</strong> (Resume)</span>
+           <span><span class="legend-dot" style="background:#2563eb;"></span><strong>Today</strong> (Check in)</span>
+           <span><span class="legend-dot" style="background:#d97706;"></span><strong>Pending Submit</strong></span>
+           <span><span class="legend-dot" style="background:#dc2626;"></span><strong>Overdue</strong></span>`
+        : `<span><span class="legend-dot" style="background:#16a34a;"></span><strong>Submitted</strong></span>
+           <span><span class="legend-dot" style="background:#0284c7;"></span><strong>Ongoing</strong></span>
+           <span><span class="legend-dot" style="background:#2563eb;"></span><strong>Today</strong></span>
+           <span><span class="legend-dot" style="background:#d97706;"></span><strong>Pending Submit</strong></span>
+           <span><span class="legend-dot" style="background:#dc2626;"></span><strong>Overdue</strong></span>`}
+      <span><i class="bi bi-patch-check-fill text-info me-1"></i><strong>Validated</strong> by Block</span>
+      <span><span class="px-1 rounded-1 me-1" style="background:#346cb0;color:#fff;font-size:.6rem;font-weight:700;">B</span><strong>Block Rating</strong> (priority)</span>
+      <span><span class="badge text-bg-primary" style="font-size:.6rem;">Cluster Head</span> Lead school</span>
+    </div>`;
+  }
+
+  function renderAttLegendStrip() {
+    return `<div class="legend-strip" aria-label="Action tracking badge legend">
+      <span><span class="badge text-bg-warning me-1" style="font-size:.6rem;">Mismatch</span>Auto-created EMMIS count mismatch</span>
+      <span><span class="legend-dot" style="background:#f59e0b;"></span><strong>Pending</strong> (Awaiting action)</span>
+      <span><span class="legend-dot" style="background:#0284c7;"></span><strong>In Progress</strong> (ATR submitted)</span>
+      <span><span class="legend-dot" style="background:#dc2626;"></span><strong>Overdue (ANTR)</strong> (Past due date)</span>
+      <span><span class="legend-dot" style="background:#16a34a;"></span><strong>Closed</strong> (Verified &amp; resolved)</span>
+      <span><span class="text-danger fw-semibold">Escalated</span> Flagged to higher office</span>
+    </div>`;
+  }
+
+  function renderValidationLegendStrip() {
+    return `<div class="legend-strip" aria-label="Validation verdict and rating legend">
+      <span><span class="legend-dot" style="background:#16a34a;"></span><strong>Fully Verified</strong> (Matches ground reality)</span>
+      <span><span class="legend-dot" style="background:#d97706;"></span><strong>Partially Accurate</strong> (Minor variance)</span>
+      <span><span class="legend-dot" style="background:#dc2626;"></span><strong>Discrepancy Found</strong> (Needs revision)</span>
+      <span><i class="bi bi-arrow-right text-muted mx-1"></i><strong>CRCC → Block</strong> (Block rating takes priority)</span>
+      <span><i class="bi bi-geo-alt-fill text-success me-1"></i>Separate Block GPS check-in</span>
+    </div>`;
+  }
+
   function renderClusterSchoolsTableHtml(schoolsList) {
     const healthPopoverHtml = `
-      <div class='small' style='line-height:1.45;min-width:210px;'>
-        <div class='mb-1'><span style='color:#16a34a;font-weight:700;'>● Green:</span> Good practice, no critical/warning issues.</div>
-        <div class='mb-1'><span style='color:#d97706;font-weight:700;'>● Yellow:</span> Improvement or EMMIS mismatch needed (e.g. CWSN toilet, fire drill, staff/extinguisher count, SDP).</div>
-        <div class='mb-1'><span style='color:#dc2626;font-weight:700;'>● Red:</span> Critical issue (no drinking water, poor meal quality, or &gt;25% teacher shortage).</div>
-        <div><span style='color:#6b7280;font-weight:700;'>● Not Visited:</span> No survey started/submitted yet.</div>
+      <div class='small' style='line-height:1.45;min-width:240px;'>
+        <div class='mb-1'><span style='color:#16a34a;font-weight:700;'>● Green:</span> Good Practice / No Intervention Required.</div>
+        <div class='mb-1'><span style='color:#d97706;font-weight:700;'>● Yellow:</span> Improvement Required / School-Level Action (minor gaps or EMMIS mismatches).</div>
+        <div class='mb-1'><span style='color:#dc2626;font-weight:700;'>● Red:</span> Critical Issue / Requiring Block, District or State-Level Intervention.</div>
+        <div class='mb-1'><span style='color:#6b7280;font-weight:700;'>● Not Visited:</span> No survey submitted yet.</div>
+        <div class='pt-1 border-top'><span style='background:#346cb0;color:#fff;padding:0 4px;border-radius:2px;font-weight:700;font-size:.65rem;'>B</span> <strong>Block Validated:</strong> Block Officer's rating takes priority over CRCC's original rating.</div>
       </div>`.replace(/"/g, "&quot;");
 
     return `
-      <div class="legend-strip" aria-label="Visit status color legend">
-        <span><span class="legend-dot" style="background:#16a34a;"></span><strong>Submitted</strong> (View only)</span>
-        <span><span class="legend-dot" style="background:#0284c7;"></span><strong>Ongoing</strong> (Resume)</span>
-        <span><span class="legend-dot" style="background:#2563eb;"></span><strong>Today</strong> (Check in &amp; start)</span>
-        <span><span class="legend-dot" style="background:#d97706;"></span><strong>Pending Submit</strong> (Date passed · Submit)</span>
-        <span><span class="legend-dot" style="background:#dc2626;"></span><strong>Overdue</strong> (Check in / Resume)</span>
-      </div>
+      ${renderVisitStatusLegendStrip(state.session?.role)}
       <div tabindex="0" role="region" aria-label="Cluster member schools" class="table-wrapper stack-on-mobile">
         <table>
           <thead>
@@ -461,7 +702,7 @@
                   </div>
                   <div class="fw-normal text-muted mt-1" style="font-size:.73rem;">
                     <span class="badge text-bg-light border text-dark me-1">${esc(s.category)}</span>
-                    UDISE ${esc(s.udise)}
+                    UDISE ${esc(s.udise)}${["hq","district","block"].includes(state.session?.role) ? ` · ${esc(getDistrict(s.districtId)?.name || "")} · ${esc(getBlock(s.blockId)?.name || "")}` : ""}
                   </div>
                 </th>
                 <td data-label="Head">
@@ -481,7 +722,7 @@
                     ? `<span class="fw-semibold text-primary small">${esc(fmtDate(nextUpcoming.scheduledDate))}</span>`
                     : `<span class="text-muted small">—</span>`}
                 </td>
-                ${showHealth() ? `<td data-label="Health">${trafficBadge(st.trafficLight)}</td>` : ""}
+                ${showHealth() ? `<td data-label="Health">${trafficBadge(st.trafficLight, st.trafficSource)}</td>` : ""}
               </tr>`;
             }).join("") || `<tr><td colspan="${showHealth() ? 5 : 4}" class="text-center text-muted py-4">No schools found.</td></tr>`}
           </tbody>
@@ -508,10 +749,10 @@
                 <td class="fw-semibold small">${esc(fmtDate(v.scheduledDate))}</td>
                 <td class="small">${esc(v.officerName)}</td>
                 <td>${visitStatusBadge(v.status)}</td>
-                ${showHealth() ? `<td>${trafficBadge(v.trafficLight)}</td>` : ""}
+                ${showHealth() ? `<td>${trafficBadge(getEffectiveVisitRating(v).level, getEffectiveVisitRating(v).source)}</td>` : ""}
                 <td class="text-end">
-                  <button type="button" class="btn btn-sm ${v.status === "Submitted" || isFuture ? "btn-outline-secondary" : "btn-outline-primary"}" data-hist-open="${v.id}">
-                    ${v.status === "Submitted" ? "View" : isFuture ? "Upcoming" : v.checkedIn ? "Resume" : "Check In"}
+                  <button type="button" class="btn btn-sm ${v.status === "Submitted" || isFuture || state.session?.role !== "crc" ? "btn-outline-secondary" : "btn-outline-primary"}" data-hist-open="${v.id}">
+                    ${state.session?.role !== "crc" ? "View" : v.status === "Submitted" ? "View" : isFuture ? "Upcoming" : v.checkedIn ? "Resume" : "Check In"}
                   </button>
                 </td>
               </tr>`;
@@ -693,6 +934,7 @@
     { id: "dashboard", label: "Dashboard", icon: "bi-speedometer2", perm: "dashboard", group: "Monitoring" },
     { id: "visits", label: "Visit Schedule", icon: "bi-calendar3", perm: "visits", group: "Monitoring" },
     { id: "visitRecords", label: "Visit Records", icon: "bi-journal-check", perm: "visits", group: "Monitoring" },
+    { id: "validations", label: "Block Validations", icon: "bi-patch-check", perm: "visits", group: "Monitoring" },
     { id: "schools", label: "Cluster Schools", icon: "bi-buildings", perm: "schools", group: "Monitoring" },
     { id: "att", label: "Action Tracking (ATT/ATR)", icon: "bi-list-check", perm: "att", group: "Follow-Up & Reports" },
     { id: "reports", label: "Reports & Trends", icon: "bi-bar-chart-line", perm: "reports", group: "Follow-Up & Reports" },
@@ -702,8 +944,10 @@
   ];
 
   function getVisibleNavItems() {
+    const role = state.session?.role;
     return NAV_ITEMS.filter((item) => {
       if (item.id === "survey" && (!can("visits", "create") && !can("visits", "edit"))) return false;
+      if (item.id === "validations" && role === "school") return false;
       if (item.id === "visits" && !can("visits", "view") && !can("schedule", "view")) return false;
       return can(item.perm, "view");
     });
@@ -711,17 +955,24 @@
 
   function renderNav() {
     const items = getVisibleNavItems();
+    const role = state.session?.role;
+    const schoolNavLabel = role === "hq" ? "All Schools" : role === "district" ? "District Schools" : role === "block" ? "Block Schools" : role === "school" ? "My School" : "Cluster Schools";
+    const valNavLabel = role === "block" ? "Surprise Visits & Validations" : "Block Validations";
     const buildHtml = () => {
       let lastGroup = "";
       return items.map((it) => {
+        const displayLabel = it.id === "schools" ? schoolNavLabel : it.id === "validations" ? valNavLabel : it.label;
         const hdr = it.group !== lastGroup ? `<div class="sidebar-section-label">${esc(it.group)}</div>` : "";
         lastGroup = it.group;
         const badge = it.id === "att" ? (() => {
           const overdue = scopedATTs().filter((a) => a.status === "Overdue (ANTR)").length;
           return overdue > 0 ? `<span class="badge rounded-pill text-bg-danger ms-auto">${overdue}</span>` : "";
+        })() : (it.id === "validations" && role === "crc") ? (() => {
+          const cnt = scopedBlockValidations().length;
+          return cnt > 0 ? `<span class="badge rounded-pill text-bg-primary ms-auto">${cnt}</span>` : "";
         })() : "";
         return `${hdr}<a href="#${it.id}" class="nav-link ${state.activeView === it.id ? "active" : ""}" data-nav="${it.id}">
-          <i class="bi ${it.icon}"></i><span>${esc(it.label)}</span>${badge}
+          <i class="bi ${it.icon}"></i><span>${esc(displayLabel)}</span>${badge}
         </a>`;
       }).join("");
     };
@@ -786,6 +1037,7 @@
       case "dashboard": renderDashboard(root); break;
       case "visits": renderVisits(root); break;
       case "visitRecords": renderVisitRecords(root); break;
+      case "validations": renderBlockValidations(root); break;
       case "survey": renderSurvey(root); break;
       case "schools": renderSchools(root); break;
       case "att": renderATTs(root); break;
@@ -800,10 +1052,154 @@
   // --------------------------------------------------------------------------
   // DASHBOARD (Includes SMF-style Overview + Cluster Member Summary & Today's Action!)
   // --------------------------------------------------------------------------
+  // Expandable Hierarchy Explorer: HQ (District -> Block -> Cluster -> Schools),
+  // District (Block -> Cluster -> Schools), Block (Cluster -> Schools)
+  function renderHierarchyExplorerHtml(role) {
+    const isBlockRole = role === "block";
+    const statusPills = (schoolsArr) => {
+      const sts = schoolsArr.map((s) => schoolStatsForYear(s.code));
+      const g = sts.filter((x) => x.trafficLight === "green").length;
+      const y = sts.filter((x) => x.trafficLight === "yellow").length;
+      const r = sts.filter((x) => x.trafficLight === "red").length;
+      const vis = sts.reduce((acc, x) => acc + x.submittedCount, 0);
+      return `<div class="d-flex flex-wrap align-items-center gap-1" style="font-size:.72rem;">
+        <span class="badge text-bg-light border text-dark">${schoolsArr.length} Schools</span>
+        <span class="badge text-bg-light border text-primary">${vis} Submitted</span>
+        ${g ? `<span class="tl-badge tl-green"><span class="tl-dot"></span>${g}</span>` : ""}
+        ${y ? `<span class="tl-badge tl-yellow"><span class="tl-dot"></span>${y}</span>` : ""}
+        ${r ? `<span class="tl-badge tl-red"><span class="tl-dot"></span>${r}</span>` : ""}
+      </div>`;
+    };
+
+    const renderClusterNode = (crc, openByDefault = false) => {
+      const members = state.schools.filter((s) => s.crcCode === crc.code);
+      const headSchool = members.find((s) => s.code === crc.code);
+      return `<details class="hier-node hier-node-cluster" ${openByDefault ? "open" : ""}>
+        <summary>
+          <div class="d-flex align-items-center gap-2 min-w-0">
+            <span class="hier-caret"><i class="bi bi-chevron-right"></i></span>
+            <div class="min-w-0">
+              <div class="fw-semibold small text-dark"><i class="bi bi-diagram-3-fill text-success me-1"></i>${esc(crc.name)} <span class="text-muted fw-normal">(${esc(crc.code)})</span></div>
+              <div class="text-muted" style="font-size:.73rem;">
+                Cluster Head: <strong>${esc(headSchool ? headSchool.name : crc.name)}</strong> · CRCC: <strong>${esc(crc.crcc)}</strong>
+              </div>
+            </div>
+          </div>
+          ${statusPills(members)}
+        </summary>
+        <div class="hier-body">
+          ${members.map((s) => {
+            const st = schoolStatsForYear(s.code);
+            const latestSub = [...st.allVisits].filter((v) => v.status === "Submitted").sort((a, b) => String(b.scheduledDate).localeCompare(String(a.scheduledDate)))[0];
+            const bv = latestSub ? getLatestValidationForVisit(latestSub.id) : null;
+            return `<div class="hier-school-row">
+              <div class="min-w-0">
+                <div class="small fw-semibold text-dark d-flex flex-wrap align-items-center gap-1">
+                  <span>${esc(s.name)}</span>
+                  ${isClusterHead(s) ? `<span class="badge text-bg-primary" style="font-size:.63rem;">Cluster Head</span>` : ""}
+                  <span class="badge text-bg-light border text-dark" style="font-size:.63rem;">${esc(s.category)}</span>
+                  ${bv ? `<span class="badge text-bg-info text-white" style="font-size:.63rem;"><i class="bi bi-patch-check-fill me-1"></i>Validated</span>` : ""}
+                </div>
+                <div class="text-muted" style="font-size:.71rem;">UDISE ${esc(s.udise)} · Head: ${esc(s.hoi)} · Visits done: <strong>${st.submittedCount}</strong>${latestSub ? ` (Last: ${esc(fmtDate(latestSub.scheduledDate))})` : ""}</div>
+              </div>
+              <div class="d-flex flex-wrap align-items-center gap-1">
+                ${trafficBadge(st.trafficLight, st.trafficSource)}
+                ${latestSub ? `<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="min-block-size:26px;font-size:.72rem;" data-open-visit="${latestSub.id}">View Survey</button>` : ""}
+                ${isBlockRole && latestSub && !isArchiveYear() ? `<button type="button" class="btn btn-sm ${bv ? "btn-outline-primary" : "btn-primary"} py-0 px-2" style="min-block-size:26px;font-size:.72rem;" data-start-bv="${latestSub.id}"><i class="bi bi-patch-check me-1"></i>${bv ? "Re-Validate" : "Surprise Visit"}</button>` : ""}
+              </div>
+            </div>`;
+          }).join("") || `<div class="text-muted small">No member schools mapped.</div>`}
+        </div>
+      </details>`;
+    };
+
+    const renderBlockNode = (blk, openByDefault = false) => {
+      const crcs = DATA.CRCS.filter((c) => c.blockId === blk.id);
+      const blkSchools = state.schools.filter((s) => s.blockId === blk.id);
+      return `<details class="hier-node hier-node-block" ${openByDefault ? "open" : ""}>
+        <summary>
+          <div class="d-flex align-items-center gap-2 min-w-0">
+            <span class="hier-caret"><i class="bi bi-chevron-right"></i></span>
+            <div class="min-w-0">
+              <div class="fw-bold small text-dark"><i class="bi bi-building text-info me-1"></i>${esc(blk.name)}</div>
+              <div class="text-muted" style="font-size:.73rem;">Block Officer: <strong>${esc(blk.officer)}</strong> · ${crcs.length} Cluster(s)</div>
+            </div>
+          </div>
+          ${statusPills(blkSchools)}
+        </summary>
+        <div class="hier-body">
+          <div class="hier-tree">
+            ${crcs.map((c, idx) => renderClusterNode(c, openByDefault && idx === 0)).join("") || `<div class="text-muted small">No clusters mapped.</div>`}
+          </div>
+        </div>
+      </details>`;
+    };
+
+    let title = "";
+    let bodyHtml = "";
+    if (role === "block") {
+      const crcs = DATA.CRCS.filter((c) => c.blockId === Number(state.session.blockId));
+      title = `Clusters, Cluster Heads & Member Schools (${crcs.length} Clusters)`;
+      bodyHtml = `<div class="hier-tree">${crcs.map((c) => renderClusterNode(c, false)).join("")}</div>`;
+    } else if (role === "district") {
+      const blks = DATA.BLOCKS.filter((b) => b.districtId === Number(state.session.districtId));
+      title = `Blocks → Clusters → Cluster Heads & Member Schools (${blks.length} Blocks)`;
+      bodyHtml = `<div class="hier-tree">${blks.map((b) => renderBlockNode(b, false)).join("")}</div>`;
+    } else {
+      const dists = DATA.DISTRICTS;
+      title = `State → Districts → Blocks → Clusters & Schools (${dists.length} Districts)`;
+      bodyHtml = `<div class="hier-tree">${dists.map((d) => {
+        const blks = DATA.BLOCKS.filter((b) => b.districtId === d.id);
+        const dSchools = state.schools.filter((s) => s.districtId === d.id);
+        const dCrcs = DATA.CRCS.filter((c) => c.districtId === d.id);
+        return `<details class="hier-node hier-node-district">
+          <summary>
+            <div class="d-flex align-items-center gap-2 min-w-0">
+              <span class="hier-caret"><i class="bi bi-chevron-right"></i></span>
+              <div class="min-w-0">
+                <div class="fw-bold small text-dark"><i class="bi bi-geo-alt-fill text-primary me-1"></i>${esc(d.name)} District</div>
+                <div class="text-muted" style="font-size:.73rem;">CEO: <strong>${esc(d.ceo)}</strong> · ${blks.length} Block(s) · ${dCrcs.length} Cluster(s)</div>
+              </div>
+            </div>
+            ${statusPills(dSchools)}
+          </summary>
+          <div class="hier-body">
+            <div class="hier-tree">
+              ${blks.map((b) => renderBlockNode(b, false)).join("")}
+            </div>
+          </div>
+        </details>`;
+      }).join("")}</div>`;
+    }
+
+    return `<div class="emmis-card mb-3">
+      <div class="emmis-card-header">
+        <h2 class="h6 fw-bold mb-0"><i class="bi bi-diagram-3 me-1 text-primary"></i>${esc(title)}</h2>
+        <div class="d-flex gap-1">
+          <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="min-block-size:28px;font-size:.73rem;" id="btnHierExpandAll">Expand All</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="min-block-size:28px;font-size:.73rem;" id="btnHierCollapseAll">Collapse</button>
+        </div>
+      </div>
+      <div class="legend-strip" aria-label="Hierarchy and status legend">
+        ${role === "hq" ? `<span><span class="legend-dot" style="background:#346cb0;border-radius:2px;"></span>District</span>` : ""}
+        ${role !== "block" ? `<span><span class="legend-dot" style="background:#0179a8;border-radius:2px;"></span>Block</span>` : ""}
+        <span><span class="legend-dot" style="background:#6bbd19;border-radius:2px;"></span>Cluster</span>
+        <span><span class="badge text-bg-primary" style="font-size:.6rem;">Cluster Head</span> Lead school</span>
+        <span><i class="bi bi-patch-check-fill text-info me-1"></i>Validated by Block</span>
+        <span><span class="legend-dot" style="background:#16a34a;"></span>Green</span>
+        <span><span class="legend-dot" style="background:#d97706;"></span>Yellow</span>
+        <span><span class="legend-dot" style="background:#dc2626;"></span>Red</span>
+        <span><span class="px-1 rounded-1 me-1" style="background:#346cb0;color:#fff;font-size:.6rem;font-weight:700;">B</span>Block Priority</span>
+      </div>
+      <div class="p-3">${bodyHtml}</div>
+    </div>`;
+  }
+
   function renderDashboard(root) {
     const schools = scopedSchools();
     const visits = scopedVisits();
     const atts = scopedATTs();
+    const bvs = scopedBlockValidations();
     const role = state.session.role;
     const statsList = schools.map((s) => schoolStatsForYear(s.code));
 
@@ -815,6 +1211,7 @@
     const green = statsList.filter((x) => x.trafficLight === "green").length;
     const yellow = statsList.filter((x) => x.trafficLight === "yellow").length;
     const red = statsList.filter((x) => x.trafficLight === "red").length;
+    const notVisited = statsList.filter((x) => !x.trafficLight).length;
     const submitted = visits.filter((v) => v.status === "Submitted").length;
     const draft = visits.filter((v) => v.status.startsWith("Draft")).length;
     const overdueVisits = visits.filter((v) => v.status === "Overdue").length;
@@ -831,6 +1228,10 @@
           </h1>
           <div class="text-muted small">AY <strong>${esc(state.selectedYear)}</strong> · ${esc(state.session.scopeLabel)} · Today: ${esc(fmtDate(TODAY))}</div>
           ${emmisBreadcrumb("Dashboard")}
+        </div>
+        <div class="d-flex flex-wrap gap-2 no-print">
+          ${role === "block" && !isArchiveYear() ? `<button type="button" class="btn btn-sm btn-primary" id="btnDashSurprise"><i class="bi bi-patch-check-fill me-1"></i>Surprise Visit &amp; Validate</button>` : ""}
+          ${role !== "school" ? `<button type="button" class="btn btn-sm btn-outline-primary" id="btnDashConsol"><i class="bi bi-file-earmark-bar-graph me-1"></i>Consolidated Report</button>` : ""}
         </div>
       </div>
 
@@ -907,19 +1308,12 @@
             <span class="kpi-icon" style="background:var(--tl-green-bg);color:var(--tl-green);"><i class="bi bi-check2-all"></i></span>
           </button>
         </div>
-        ${showHealth()
-          ? `<div class="col-6 col-xl-3">
-              <button type="button" class="kpi-tile kpi-red" id="kpiCriticalSchools">
-                <div><div class="kpi-label">Critical (Red) Schools</div><div class="kpi-value">${red}</div><div class="kpi-sub">${yellow} Yellow · ${green} Green</div><span class="kpi-link-hint">View red schools <i class="bi bi-arrow-right-short"></i></span></div>
-                <span class="kpi-icon" style="background:var(--tl-red-bg);color:var(--tl-red);"><i class="bi bi-stoplights"></i></span>
-              </button>
-            </div>`
-          : `<div class="col-6 col-xl-3">
-              <button type="button" class="kpi-tile kpi-info" id="kpiUpcomingVisits">
-                <div><div class="kpi-label">Upcoming Scheduled</div><div class="kpi-value">${visits.filter((v) => v.status === "Scheduled" && v.scheduledDate > TODAY).length}</div><div class="kpi-sub">${visits.filter((v) => v.status === "Pending Submit").length} pending submit</div><span class="kpi-link-hint">View upcoming <i class="bi bi-arrow-right-short"></i></span></div>
-                <span class="kpi-icon" style="background:#e6f5fa;color:var(--emmis-info);"><i class="bi bi-calendar-event"></i></span>
-              </button>
-            </div>`}
+        <div class="col-6 col-xl-3">
+          <button type="button" class="kpi-tile kpi-red" id="kpiCriticalSchools">
+            <div><div class="kpi-label">School Status (G / Y / R)</div><div class="kpi-value">${red} <span class="fs-6 fw-semibold text-muted">Red</span></div><div class="kpi-sub">${green} Green · ${yellow} Yellow · ${notVisited} Unvisited</div><span class="kpi-link-hint">View red schools <i class="bi bi-arrow-right-short"></i></span></div>
+            <span class="kpi-icon" style="background:var(--tl-red-bg);color:var(--tl-red);"><i class="bi bi-stoplights"></i></span>
+          </button>
+        </div>
         <div class="col-6 col-xl-3">
           <button type="button" class="kpi-tile kpi-yellow" id="kpiOverdueActions">
             <div><div class="kpi-label">Overdue Actions (Session)</div><div class="kpi-value">${overdueATTs}</div><div class="kpi-sub">${atts.filter((a) => a.status !== "Closed").length} open</div><span class="kpi-link-hint">View overdue <i class="bi bi-arrow-right-short"></i></span></div>
@@ -928,93 +1322,156 @@
         </div>
       </div>
 
+      <!-- Green / Yellow / Red Chart + Comparison Chart (ALL roles except single school) -->
+      ${role !== "school" ? `
+      <div class="row g-3 mb-3">
+        <div class="col-lg-5"><div class="emmis-card h-100">
+          <div class="emmis-card-header">
+            <h2 class="h6 fw-bold mb-0"><i class="bi bi-stoplights me-1 text-primary"></i>School Status (${esc(state.selectedYear)})</h2>
+            <button type="button" class="btn btn-link p-0 text-primary" style="min-block-size:20px;min-inline-size:20px;font-size:.85rem;"
+              data-bs-toggle="popover" data-bs-placement="left" data-bs-title="Green / Yellow / Red Meaning"
+              data-bs-content="<div class='small' style='line-height:1.45;min-width:230px;'><div class='mb-1'><span style='color:#16a34a;font-weight:700;'>● Green:</span> Good Practice / No Intervention Required.</div><div class='mb-1'><span style='color:#d97706;font-weight:700;'>● Yellow:</span> Improvement Required / School-Level Action.</div><div class='mb-1'><span style='color:#dc2626;font-weight:700;'>● Red:</span> Critical Issue / Block, District or State-Level Intervention.</div><div><span style='color:#6b7280;font-weight:700;'>● Not Visited:</span> No submitted survey yet.</div><div class='pt-1 mt-1 border-top'>Calculated from each school's latest submitted survey. Block validation takes priority when present.</div></div>"
+              aria-label="What Green, Yellow, and Red mean"><i class="bi bi-info-circle-fill"></i></button>
+          </div>
+          <div class="p-3"><div class="chart-box"><canvas id="chartTraffic"></canvas></div>
+            <div class="d-flex flex-wrap justify-content-center gap-2 mt-2 small">
+              <span class="tl-badge tl-green"><span class="tl-dot"></span>Green (${green})</span>
+              <span class="tl-badge tl-yellow"><span class="tl-dot"></span>Yellow (${yellow})</span>
+              <span class="tl-badge tl-red"><span class="tl-dot"></span>Red (${red})</span>
+              ${notVisited ? `<span class="tl-badge tl-neutral"><span class="tl-dot"></span>Not Visited (${notVisited})</span>` : ""}
+            </div>
+            <div class="text-center text-muted mt-2" style="font-size:.71rem;">Latest submitted survey per school · Block validation takes priority</div>
+          </div>
+        </div></div>
+        <div class="col-lg-7"><div class="emmis-card h-100">
+          <div class="emmis-card-header"><h2 class="h6 fw-bold mb-0"><i class="bi bi-bar-chart-fill me-1 text-primary"></i>${role === "hq" ? "District-Wise" : role === "district" ? "Block-Wise" : role === "block" ? "Cluster-Wise" : "Category-Wise"} School Status (G / Y / R)</h2><span class="text-muted" style="font-size:.7rem;">Latest submitted · Block priority</span></div>
+          <div class="p-3"><div class="chart-box"><canvas id="chartProgress"></canvas></div></div>
+        </div></div>
+      </div>` : ""}
+
       ${role === "crc" ? `
-      <!-- Cluster Member Schools Hub (Quick Conduct / Resume / Upcoming / View Reports!) -->
+      ${bvs.length ? `
+      <div class="emmis-card mb-3">
+        <div class="emmis-card-header">
+          <h2 class="h6 fw-bold mb-0"><i class="bi bi-patch-check-fill me-1 text-primary"></i>Recent Block Validation &amp; Feedback (${bvs.length})</h2>
+          <button type="button" class="btn btn-sm btn-outline-primary" data-go="validations">View All</button>
+        </div>
+        <div class="p-3 row g-2">
+          ${bvs.slice(0, 2).map((bv) => {
+            const sc = getSchool(bv.schoolCode);
+            const cls = bv.trafficLight === "red" ? "is-red" : bv.trafficLight === "yellow" ? "is-yellow" : "is-green";
+            return `<div class="col-md-6"><div class="bv-feedback-card ${cls} h-100">
+              <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                <div><div class="fw-bold small">${esc(sc?.name || bv.schoolCode)}</div><div class="text-muted" style="font-size:.71rem;">${esc(bv.officerName)} · ${esc(fmtDate(bv.visitDate))}</div></div>
+                ${trafficBadge(bv.trafficLight)}
+              </div>
+              <div class="mb-1">${validationVerdictBadge(bv.validationStatus)}</div>
+              <div class="small"><strong>Feedback to you:</strong> ${esc(bv.feedbackToCrc)}</div>
+            </div></div>`;
+          }).join("")}
+        </div>
+      </div>` : ""}
+      <!-- Cluster Member Schools Hub -->
       <div class="emmis-card mb-3">
         <div class="emmis-card-header">
           <h2 class="h6 fw-bold mb-0"><i class="bi bi-buildings me-1 text-primary"></i>My Cluster Schools (${schools.length})</h2>
           <button class="btn btn-sm btn-outline-primary" data-go="visits"><i class="bi bi-calendar3 me-1"></i> Open Calendar</button>
         </div>
         ${renderClusterSchoolsTableHtml(schools)}
-      </div>` : `
-      <div class="row g-3 mb-3">
-        <div class="col-lg-5"><div class="emmis-card h-100">
-          <div class="emmis-card-header"><h2 class="h6 fw-bold mb-0"><i class="bi bi-stoplights me-1 text-primary"></i>School Status (${esc(state.selectedYear)})</h2></div>
-          <div class="p-3"><div class="chart-box"><canvas id="chartTraffic"></canvas></div>
-            <div class="d-flex flex-wrap justify-content-center gap-2 mt-2 small">
-              <span class="tl-badge tl-green"><span class="tl-dot"></span>Green (${green})</span>
-              <span class="tl-badge tl-yellow"><span class="tl-dot"></span>Yellow (${yellow})</span>
-              <span class="tl-badge tl-red"><span class="tl-dot"></span>Red (${red})</span>
-            </div>
-          </div>
-        </div></div>
-        <div class="col-lg-7"><div class="emmis-card h-100">
-          <div class="emmis-card-header"><h2 class="h6 fw-bold mb-0"><i class="bi bi-bar-chart-fill me-1 text-primary"></i>${role === "hq" ? "District-Wise" : "School-Wise"} Visits</h2></div>
-          <div class="p-3"><div class="chart-box"><canvas id="chartProgress"></canvas></div></div>
-        </div></div>
-      </div>
+      </div>` : role === "school" ? `
       <div class="emmis-card">
-        <div class="emmis-card-header"><h2 class="h6 fw-bold mb-0"><i class="bi bi-buildings me-1 text-primary"></i>Schools Overview</h2><button class="btn btn-sm btn-outline-primary" data-go="schools">View All</button></div>
-        ${renderClusterSchoolsTableHtml(schools.slice(0, 6))}
-      </div>`}`;
+        <div class="emmis-card-header"><h2 class="h6 fw-bold mb-0"><i class="bi bi-buildings me-1 text-primary"></i>My School Overview</h2><button class="btn btn-sm btn-outline-primary" data-go="schools">View Profile</button></div>
+        ${renderClusterSchoolsTableHtml(schools)}
+      </div>` : `
+      ${renderHierarchyExplorerHtml(role)}`}
+    `;
 
     root.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => navigate(b.dataset.go));
     bindSchoolTableActions(root);
+    root.querySelectorAll("[data-start-bv]").forEach((b) => b.onclick = () => openBlockValidationModal(b.dataset.startBv));
+
+    const bDashSurprise = byId("btnDashSurprise");
+    if (bDashSurprise) bDashSurprise.onclick = () => openBlockValidationModal(null);
+    const bDashConsol = byId("btnDashConsol");
+    if (bDashConsol) bDashConsol.onclick = () => openConsolidatedReportModal();
+
+    const expAll = byId("btnHierExpandAll");
+    if (expAll) expAll.onclick = () => root.querySelectorAll("details.hier-node").forEach((d) => d.open = true);
+    const colAll = byId("btnHierCollapseAll");
+    if (colAll) colAll.onclick = () => root.querySelectorAll("details.hier-node").forEach((d) => d.open = false);
+    initPopovers(root);
 
     const viewAllPending = byId("btnViewAllPending");
     if (viewAllPending) viewAllPending.onclick = () => {
-      state.visitFilter = { status: "all", search: "", scope: "year", category: "all" };
+      state.visitFilter = { status: "all", search: "", scope: "year", category: "all", districtId: "all", blockId: "all", crcCode: "all" };
       navigate("visitRecords");
     };
 
-    // Clickable KPI card drill-downs → go to clean Visit Records / Schools / ATT pages!
     const kSchools = byId("kpiTotalSchools");
     if (kSchools) kSchools.onclick = () => {
-      state.schoolFilter = { mgmt: "all", category: "all", search: "", traffic: "all" };
+      state.schoolFilter = { mgmt: "all", category: "all", search: "", traffic: "all", districtId: "all", blockId: "all", crcCode: "all" };
       navigate("schools");
     };
     const kComp = byId("kpiCompletedVisits");
     if (kComp) kComp.onclick = () => {
-      state.visitFilter = { status: "Submitted", search: "", scope: "year", category: "all" };
-      navigate("visitRecords");
-    };
-    const kUp = byId("kpiUpcomingVisits");
-    if (kUp) kUp.onclick = () => {
-      state.visitFilter = { status: "Upcoming", search: "", scope: "year", category: "all" };
+      state.visitFilter = { status: "Submitted", search: "", scope: "year", category: "all", districtId: "all", blockId: "all", crcCode: "all" };
       navigate("visitRecords");
     };
     const kRed = byId("kpiCriticalSchools");
     if (kRed) kRed.onclick = () => {
-      state.schoolFilter = { mgmt: "all", category: "all", search: "", traffic: "red" };
+      state.schoolFilter = { mgmt: "all", category: "all", search: "", traffic: "red", districtId: "all", blockId: "all", crcCode: "all" };
       navigate("schools");
     };
     const kOver = byId("kpiOverdueActions");
     if (kOver) kOver.onclick = () => {
-      state.attFilter = { status: "Overdue (ANTR)", type: "all" };
+      state.attFilter = { status: "Overdue (ANTR)", type: "all", search: "", districtId: "all", blockId: "all", crcCode: "all" };
       navigate("att");
     };
 
-    if (role !== "crc" && window.Chart) {
+    if (role !== "school" && window.Chart) {
       charts.push(new Chart(byId("chartTraffic"), {
         type: "doughnut",
-        data: { labels: ["Green", "Yellow", "Red"], datasets: [{ data: [green, yellow, red], backgroundColor: ["#16a34a", "#f5b82e", "#dc2626"], borderWidth: 2, borderColor: "#fff" }] },
+        data: { labels: ["Green", "Yellow", "Red", "Not Visited"], datasets: [{ data: [green, yellow, red, notVisited], backgroundColor: ["#16a34a", "#f5b82e", "#dc2626", "#cbd5e1"], borderWidth: 2, borderColor: "#fff" }] },
         options: { responsive: true, maintainAspectRatio: false, cutout: "64%", plugins: { legend: { display: false } } }
       }));
-      let labels = [], subArr = [], pendArr = [];
+      let labels = [], groups = [];
       if (role === "hq") {
         labels = DATA.DISTRICTS.map((d) => d.name);
-        subArr = DATA.DISTRICTS.map((d) => visits.filter((v) => getSchool(v.schoolCode)?.districtId === d.id && v.status === "Submitted").length);
-        pendArr = DATA.DISTRICTS.map((d) => visits.filter((v) => getSchool(v.schoolCode)?.districtId === d.id && v.status !== "Submitted").length);
+        groups = DATA.DISTRICTS.map((d) => schools.filter((s) => s.districtId === d.id));
+      } else if (role === "district") {
+        const blks = DATA.BLOCKS.filter((b) => b.districtId === Number(state.session.districtId));
+        labels = blks.map((b) => b.name);
+        groups = blks.map((b) => schools.filter((s) => s.blockId === b.id));
+      } else if (role === "block") {
+        const crcs = DATA.CRCS.filter((c) => c.blockId === Number(state.session.blockId));
+        labels = crcs.map((c) => c.name.length > 20 ? c.name.slice(0, 20) + "…" : c.name);
+        groups = crcs.map((c) => schools.filter((s) => s.crcCode === c.code));
       } else {
-        const subset = schools.slice(0, 6);
-        labels = subset.map((s) => s.name.length > 18 ? s.name.slice(0, 18) + "…" : s.name);
-        subArr = subset.map((s) => schoolStatsForYear(s.code).submittedCount);
-        pendArr = subset.map((s) => schoolStatsForYear(s.code).visitsCount - schoolStatsForYear(s.code).submittedCount);
+        const cats = ["PS", "JHS", "SS", "SSS"];
+        labels = cats;
+        groups = cats.map((cat) => schools.filter((s) => s.category === cat));
       }
+      const gArr = groups.map((gs) => gs.filter((s) => schoolStatsForYear(s.code).trafficLight === "green").length);
+      const yArr = groups.map((gs) => gs.filter((s) => schoolStatsForYear(s.code).trafficLight === "yellow").length);
+      const rArr = groups.map((gs) => gs.filter((s) => schoolStatsForYear(s.code).trafficLight === "red").length);
+      const uArr = groups.map((gs) => gs.filter((s) => !schoolStatsForYear(s.code).trafficLight).length);
       charts.push(new Chart(byId("chartProgress"), {
         type: "bar",
-        data: { labels, datasets: [{ label: "Completed", data: subArr, backgroundColor: "#00a28a", borderRadius: 6 }, { label: "Scheduled / Ongoing", data: pendArr, backgroundColor: "#f7c46c", borderRadius: 6 }] },
-        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }, plugins: { legend: { position: "bottom" } } }
+        data: {
+          labels,
+          datasets: [
+            { label: "Green", data: gArr, backgroundColor: "#16a34a", borderRadius: 4 },
+            { label: "Yellow", data: yArr, backgroundColor: "#f5b82e", borderRadius: 4 },
+            { label: "Red", data: rArr, backgroundColor: "#dc2626", borderRadius: 4 },
+            { label: "Not Visited", data: uArr, backgroundColor: "#cbd5e1", borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { stepSize: 1 } } },
+          plugins: { legend: { position: "bottom" } }
+        }
       }));
     }
   }
@@ -1104,12 +1561,15 @@
           </div>
         </div>
 
-        <div class="legend-strip" aria-label="Schedule status legend">
+        <div class="legend-strip" aria-label="Schedule status and icon legend">
           <span><span class="legend-dot" style="background:#16a34a;"></span>Submitted</span>
           <span><span class="legend-dot" style="background:#0284c7;"></span>Ongoing</span>
           <span><span class="legend-dot" style="background:#d97706;"></span>Pending Submit</span>
           <span><span class="legend-dot" style="background:#346cb0;"></span>Upcoming / Today</span>
           <span><span class="legend-dot" style="background:#dc2626;"></span>Overdue</span>
+          <span><span class="legend-dot" style="background:#7c3aed;"></span>Block Validation Visit</span>
+          <span><i class="bi bi-patch-check-fill text-info me-1"></i>Validated by Block</span>
+          ${canSched ? `<span><i class="bi bi-plus-circle text-primary me-1"></i>Add Schedule</span><span><i class="bi bi-trash text-danger me-1"></i>Delete (before check-in)</span>` : ""}
         </div>
 
         ${state.scheduleViewMode === "week"
@@ -1175,6 +1635,18 @@
       navigate("survey");
     });
 
+    root.querySelectorAll("[data-open-bv]").forEach((b) => b.onclick = (e) => {
+      e.stopPropagation();
+      const bv = (state.blockValidations || []).find((x) => x.id === b.dataset.openBv);
+      if (bv && bv.crcVisitId) {
+        state.activeVisitId = bv.crcVisitId;
+        state.activeWizardStep = 0;
+        navigate("survey");
+      } else {
+        navigate("validations");
+      }
+    });
+
     root.querySelectorAll("[data-add-date]").forEach((b) => b.onclick = (e) => {
       e.stopPropagation();
       const dStr = b.dataset.addDate;
@@ -1210,7 +1682,7 @@
   // --------------------------------------------------------------------------
   function renderVisitRecords(root) {
     const canSched = can("schedule", "create") && !isArchiveYear();
-    const vf = state.visitFilter || (state.visitFilter = { status: "all", search: "", scope: "year", category: "all" });
+    const vf = ensureLocFilter(state.visitFilter || (state.visitFilter = { status: "all", search: "", scope: "year", category: "all" }));
     if (!vf.category) vf.category = "all";
 
     const baseVisits = vf.scope === "month"
@@ -1220,6 +1692,7 @@
     const visits = baseVisits
       .filter((v) => {
         const sc = getSchool(v.schoolCode);
+        if (!matchesLocationFilter(sc, vf)) return false;
         if (vf.status === "Upcoming" && !(v.status === "Scheduled" && v.scheduledDate > TODAY)) return false;
         else if (vf.status === "Draft" && !v.status.startsWith("Draft")) return false;
         else if (!["all", "Upcoming", "Draft"].includes(vf.status) && v.status !== vf.status) return false;
@@ -1247,7 +1720,8 @@
 
       <search class="emmis-filter-bar mb-3">
         <div class="row g-2 align-items-end">
-          <div class="col-md-4"><label class="form-label small mb-1" for="vrSearch">Search School</label><input id="vrSearch" type="search" class="form-control" value="${esc(vf.search || "")}" placeholder="Search school name..."></div>
+          <div class="col-md-3"><label class="form-label small mb-1" for="vrSearch">Search School</label><input id="vrSearch" type="search" class="form-control" value="${esc(vf.search || "")}" placeholder="Search school name..."></div>
+          ${renderLocationFilterFields(vf, "vr")}
           <div class="col-6 col-md-3"><label class="form-label small mb-1" for="vrScope">Period</label>
             <select id="vrScope" class="form-select">
               <option value="year" ${vf.scope !== "month" ? "selected" : ""}>Full Session (${esc(state.selectedYear)})</option>
@@ -1273,7 +1747,7 @@
         </div>
       </search>
 
-      <div class="emmis-card"><div tabindex="0" role="region" aria-label="Visit records" class="table-wrapper stack-on-mobile">
+      <div class="emmis-card">${renderVisitStatusLegendStrip(state.session?.role)}<div tabindex="0" role="region" aria-label="Visit records" class="table-wrapper stack-on-mobile">
         <table>
           <thead><tr><th>School</th><th>Category</th><th>Date</th><th>Check-In</th><th>Status</th><th class="text-end">Action</th></tr></thead>
           <tbody>
@@ -1286,12 +1760,15 @@
                 <td data-label="Category"><span class="badge text-bg-light border text-dark">${esc(sc?.category || "")}</span></td>
                 <td data-label="Date">${esc(fmtDate(v.scheduledDate))} ${isToday ? '<span class="badge text-bg-success ms-1">Today</span>' : ""}</td>
                 <td data-label="Check-In">${v.checkedIn ? `<span class="badge text-bg-success"><i class="bi bi-geo-alt-fill me-1"></i>Verified</span>` : `<span class="badge text-bg-light text-dark border">Pending</span>`}</td>
-                <td data-label="Status">${visitStatusBadge(v.status)}${showHealth() ? ` ${trafficBadge(v.trafficLight)}` : ""}</td>
+                <td data-label="Status">${visitStatusBadge(v.status)}${showHealth() ? ` ${trafficBadge(getEffectiveVisitRating(v).level, getEffectiveVisitRating(v).source)}` : ""}${getLatestValidationForVisit(v.id) ? ` <span class="badge text-bg-info text-white" title="Validated by Block Officer (takes priority)"><i class="bi bi-patch-check-fill me-1"></i>Validated</span>` : ""}</td>
                 <td data-label="Action"><div class="d-flex gap-1 justify-content-end flex-wrap">
-                  ${(v.status.startsWith("Draft") || v.status === "Pending Submit") && !isArchiveYear() ? `<button class="btn btn-sm btn-info text-white" data-vr-open="${v.id}">${v.status === "Pending Submit" ? "Submit" : "Resume"}</button>`
-                    : isToday && !isArchiveYear() ? `<button class="btn btn-sm btn-success" data-vr-open="${v.id}">Check In &amp; Start</button>`
-                    : isFuture ? `<button class="btn btn-sm btn-outline-secondary" data-vr-open="${v.id}">View</button>`
-                    : `<button class="btn btn-sm btn-outline-primary" data-vr-open="${v.id}">${v.status === "Submitted" ? "View" : "Check In"}</button>`}
+                  ${state.session?.role !== "crc"
+                    ? `<button class="btn btn-sm btn-outline-primary" data-vr-open="${v.id}">View</button>
+                       ${state.session?.role === "block" && v.status === "Submitted" && !isArchiveYear() ? `<button class="btn btn-sm ${getLatestValidationForVisit(v.id) ? "btn-outline-info" : "btn-primary"}" data-start-bv="${v.id}"><i class="bi bi-patch-check me-1"></i>${getLatestValidationForVisit(v.id) ? "Re-Validate" : "Validate"}</button>` : ""}`
+                    : ((v.status.startsWith("Draft") || v.status === "Pending Submit") && !isArchiveYear() ? `<button class="btn btn-sm btn-info text-white" data-vr-open="${v.id}">${v.status === "Pending Submit" ? "Submit" : "Resume"}</button>`
+                      : isToday && !isArchiveYear() ? `<button class="btn btn-sm btn-success" data-vr-open="${v.id}">Check In &amp; Start</button>`
+                      : isFuture ? `<button class="btn btn-sm btn-outline-secondary" data-vr-open="${v.id}">View</button>`
+                      : `<button class="btn btn-sm btn-outline-primary" data-vr-open="${v.id}">${v.status === "Submitted" ? "View" : "Check In"}</button>`)}
                   ${canDeleteVisit(v, canSched) ? `<button class="btn btn-sm btn-outline-danger" data-vr-del="${v.id}" title="Delete unchecked-in schedule" aria-label="Delete schedule"><i class="bi bi-trash"></i></button>` : ""}
                 </div></td>
               </tr>`;
@@ -1301,11 +1778,13 @@
       </div></div>`;
 
     byId("vrSearch").oninput = (e) => { const pos = e.target.selectionStart; vf.search = e.target.value; renderVisitRecords(root); const inp = byId("vrSearch"); inp.focus(); inp.setSelectionRange(pos, pos); };
+    bindLocationFilterFields(vf, "vr", () => { saveState(); renderVisitRecords(root); });
     byId("vrScope").onchange = (e) => { vf.scope = e.target.value; saveState(); renderVisitRecords(root); };
     byId("vrStatus").onchange = (e) => { vf.status = e.target.value; saveState(); renderVisitRecords(root); };
     byId("vrCat").onchange = (e) => { vf.category = e.target.value; saveState(); renderVisitRecords(root); };
     root.querySelectorAll("[data-vr-open]").forEach((b) => b.onclick = () => { state.activeVisitId = b.dataset.vrOpen; state.activeWizardStep = 0; navigate("survey"); });
     root.querySelectorAll("[data-vr-del]").forEach((b) => b.onclick = () => deleteScheduleVisit(b.dataset.vrDel, () => renderVisitRecords(root)));
+    root.querySelectorAll("[data-start-bv]").forEach((b) => b.onclick = () => openBlockValidationModal(b.dataset.startBv));
   }
 
   function renderMonthCalendarHtml(ym, monthVisits, canSched) {
@@ -1316,6 +1795,7 @@
     const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
     const dows = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
     const selDate = state.selectedCalDate || (ym === TODAY.slice(0, 7) ? TODAY : `${ym}-01`);
+    const monthBvs = scopedBlockValidations().filter((bv) => String(bv.visitDate).slice(0, 7) === ym);
 
     let cells = dows.map((d) => `<div class="cal-dow">${d}</div>`).join("");
     for (let i = 0; i < totalCells; i++) {
@@ -1329,6 +1809,7 @@
       const isToday = dateStr === TODAY;
       const isSelected = dateStr === selDate;
       const dayEvents = monthVisits.filter((v) => v.scheduledDate === dateStr);
+      const dayBvs = monthBvs.filter((bv) => bv.visitDate === dateStr);
       const cls = ["cal-cell", isToday ? "cal-today" : "", isPast ? "cal-past" : "", isSelected ? "cal-selected" : ""].filter(Boolean).join(" ");
 
       cells += `<div class="${cls}" data-select-day="${dateStr}">
@@ -1338,19 +1819,29 @@
         </div>
         ${dayEvents.map((v) => {
           const sc = getSchool(v.schoolCode);
+          const bv = getLatestValidationForVisit(v.id);
           return `<div class="cal-ev-wrap">
-            <button type="button" class="cal-event ${visitEventClass(v)}" data-open-ev="${v.id}" title="${esc(sc?.name)} (${esc(sc?.category)}) — ${esc(v.status)}">
-              ${esc(sc?.category)}: ${esc(sc?.name || v.schoolCode)}
+            <button type="button" class="cal-event ${visitEventClass(v)}" data-open-ev="${v.id}" title="${esc(sc?.name)} (${esc(sc?.category)}) — ${esc(v.status)}${bv ? ` · Block Validated (${bv.trafficLight.toUpperCase()})` : ""}">
+              ${esc(sc?.category)}: ${esc(sc?.name || v.schoolCode)}${bv ? `<span class="cal-ev-check" title="Block Validated"><i class="bi bi-patch-check-fill"></i></span>` : ""}
             </button>
             ${canDeleteVisit(v, canSched) ? `<button type="button" class="cal-ev-del" data-cal-del="${v.id}" title="Delete unchecked-in schedule" aria-label="Delete schedule"><i class="bi bi-trash"></i></button>` : ""}
           </div>`;
         }).join("")}
-        ${dayEvents.length ? `<div class="cal-mob-dots">${dayEvents.map((v) => `<span class="cal-mob-dot ${visitEventClass(v)}" title="${esc(v.status)}"></span>`).join("")}</div>` : ""}
+        ${dayBvs.map((bv) => {
+          const sc = getSchool(bv.schoolCode);
+          return `<div class="cal-ev-wrap">
+            <button type="button" class="cal-event ev-block-val" data-open-bv="${esc(bv.id)}" title="Block Validation Visit by ${esc(bv.officerName)} — ${esc(sc?.name || bv.schoolCode)} (${esc(bv.validationStatus)}, ${esc(bv.trafficLight.toUpperCase())})">
+              <i class="bi bi-patch-check-fill me-1"></i>Block: ${esc(sc?.name || bv.schoolCode)}
+            </button>
+          </div>`;
+        }).join("")}
+        ${(dayEvents.length || dayBvs.length) ? `<div class="cal-mob-dots">${dayEvents.map((v) => `<span class="cal-mob-dot ${visitEventClass(v)}" title="${esc(v.status)}"></span>`).join("")}${dayBvs.map((bv) => `<span class="cal-mob-dot ev-block-val" title="Block Validation Visit"></span>`).join("")}</div>` : ""}
       </div>`;
     }
 
     // Mobile selected-day detail agenda below grid (zero horizontal scroll!)
     const selEvents = monthVisits.filter((v) => v.scheduledDate === selDate);
+    const selBvs = monthBvs.filter((bv) => bv.visitDate === selDate);
     const selIsPast = selDate < TODAY;
     const mobileDetailHtml = `
       <div class="cal-mobile-detail">
@@ -1363,17 +1854,19 @@
             ? `<button type="button" class="btn btn-primary btn-sm" data-add-date="${selDate}" style="min-block-size:32px;"><i class="bi bi-plus-circle me-1"></i>Schedule</button>`
             : ""}
         </div>
-        ${selEvents.length ? selEvents.map((v) => {
+        ${(selEvents.length || selBvs.length) ? `${selEvents.map((v) => {
           const sc = getSchool(v.schoolCode);
+          const bv = getLatestValidationForVisit(v.id);
           const isFuture = v.scheduledDate > TODAY && v.status === "Scheduled";
           const actionLbl = v.status === "Submitted" ? "View" : isFuture ? "View" : v.checkedIn ? "Resume" : "Check In";
           const actionCls = v.status === "Submitted" || isFuture ? "btn-outline-secondary" : "btn-primary";
-          return `<div class="d-flex justify-content-between align-items-center gap-2 p-2 rounded-3 bg-white border">
+          return `<div class="d-flex justify-content-between align-items-center gap-2 p-2 rounded-3 bg-white border mb-2">
             <div class="min-w-0">
               <div class="fw-semibold small text-dark">${esc(sc?.name || v.schoolCode)}</div>
               <div class="mt-1 d-flex flex-wrap align-items-center gap-1">
                 <span class="badge text-bg-light border text-dark" style="font-size:.66rem;">${esc(sc?.category || "")}</span>
                 ${visitStatusBadge(v.status)}
+                ${bv ? `<span class="badge text-bg-info text-white" style="font-size:.65rem;"><i class="bi bi-patch-check-fill me-1"></i>Validated</span>` : ""}
               </div>
             </div>
             <div class="d-flex gap-1 flex-shrink-0">
@@ -1381,13 +1874,26 @@
               ${canDeleteVisit(v, canSched) ? `<button type="button" class="btn btn-sm btn-outline-danger" data-cal-del="${v.id}" style="min-block-size:34px;" aria-label="Delete schedule"><i class="bi bi-trash"></i></button>` : ""}
             </div>
           </div>`;
-        }).join("") : `<div class="small text-muted">${selIsPast ? "No visit scheduled on this past date. New schedules cannot be created for past dates." : "No visit scheduled for this date."}</div>`}
+        }).join("")}${selBvs.map((bv) => {
+          const sc = getSchool(bv.schoolCode);
+          return `<div class="d-flex justify-content-between align-items-center gap-2 p-2 rounded-3 border mb-2" style="background:#f5f3ff;border-color:#c4b5fd !important;">
+            <div class="min-w-0">
+              <div class="fw-semibold small" style="color:#5b21b6;"><i class="bi bi-patch-check-fill me-1"></i>Block Validation: ${esc(sc?.name || bv.schoolCode)}</div>
+              <div class="mt-1 d-flex flex-wrap align-items-center gap-1" style="font-size:.7rem;">
+                <span class="text-muted">${esc(bv.officerName)}</span>
+                ${trafficBadge(bv.trafficLight, "block")}
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" data-open-bv="${esc(bv.id)}" style="min-block-size:34px;">View</button>
+          </div>`;
+        }).join("")}` : `<div class="small text-muted">${selIsPast ? "No visit scheduled on this past date. New schedules cannot be created for past dates." : "No visit scheduled for this date."}</div>`}
       </div>`;
 
     return `<div class="cal-grid-month">${cells}</div>${mobileDetailHtml}`;
   }
 
   function renderWeekCalendarHtml(weekStart, allYearVisits, canSched) {
+    const allBvs = scopedBlockValidations();
     let cols = "";
     for (let i = 0; i < 7; i++) {
       const dateStr = addDays(weekStart, i);
@@ -1396,6 +1902,7 @@
       const dObj = new Date(dateStr + "T00:00:00");
       const dayName = dObj.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" });
       const evs = allYearVisits.filter((v) => v.scheduledDate === dateStr);
+      const bvs = allBvs.filter((bv) => bv.visitDate === dateStr);
       cols += `<div class="week-col ${isToday ? "cal-today" : ""} ${isPast ? "cal-past" : ""}">
         <div class="d-flex justify-content-between align-items-center border-bottom pb-1 mb-1">
           <strong class="small">${esc(dayName)}${isToday ? ' <span class="badge text-bg-primary ms-1" style="font-size:.58rem;">Today</span>' : ""}</strong>
@@ -1403,14 +1910,25 @@
         </div>
         ${evs.map((v) => {
           const sc = getSchool(v.schoolCode);
+          const bv = getLatestValidationForVisit(v.id);
           return `<div class="cal-ev-wrap">
             <button type="button" class="cal-event ${visitEventClass(v)}" style="white-space:normal;" data-open-ev="${v.id}">
-              <div class="fw-bold">${esc(sc?.name || v.schoolCode)}</div>
-              <div class="fw-normal opacity-75">${esc(sc?.category)} · ${esc(v.status)}</div>
+              <div class="fw-bold">${esc(sc?.name || v.schoolCode)}${bv ? `<span class="cal-ev-check" title="Block Validated"><i class="bi bi-patch-check-fill"></i></span>` : ""}</div>
+              <div class="fw-normal opacity-75">${esc(sc?.category)} · ${esc(v.status)}${bv ? " · Validated" : ""}</div>
             </button>
             ${canDeleteVisit(v, canSched) ? `<button type="button" class="cal-ev-del" data-cal-del="${v.id}" title="Delete unchecked-in schedule" aria-label="Delete schedule"><i class="bi bi-trash"></i></button>` : ""}
           </div>`;
-        }).join("") || `<div class="small text-muted opacity-50 mt-1">${isPast ? "No visits" : "No visits scheduled"}</div>`}
+        }).join("")}
+        ${bvs.map((bv) => {
+          const sc = getSchool(bv.schoolCode);
+          return `<div class="cal-ev-wrap">
+            <button type="button" class="cal-event ev-block-val" style="white-space:normal;" data-open-bv="${esc(bv.id)}">
+              <div class="fw-bold"><i class="bi bi-patch-check-fill me-1"></i>Block Validation</div>
+              <div class="fw-normal">${esc(sc?.name || bv.schoolCode)} · ${esc(bv.trafficLight.toUpperCase())}</div>
+            </button>
+          </div>`;
+        }).join("")}
+        ${(!evs.length && !bvs.length) ? `<div class="small text-muted opacity-50 mt-1">${isPast ? "No visits" : "No visits scheduled"}</div>` : ""}
       </div>`;
     }
     return `<div class="week-grid">${cols}</div>`;
@@ -1621,6 +2139,7 @@
     root.innerHTML = `
       ${isFutureVisit ? `<div class="alert alert-info py-2 px-3 small mb-3"><i class="bi bi-calendar-event me-1"></i><strong>Upcoming Visit (${esc(fmtDate(visit.scheduledDate))}):</strong> Surveys can only be conducted on or after the scheduled date (till today: ${esc(fmtDate(TODAY))}).</div>` : ""}
       ${readOnly && !isFutureVisit ? `<div class="alert alert-secondary py-2 px-3 small mb-3 d-flex align-items-center gap-2 no-print"><i class="bi bi-eye-fill"></i><strong>View-Only Mode:</strong> This visit record cannot be edited.</div>` : ""}
+      ${renderBlockValidationBannerHtml(visit)}
       <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div class="min-w-0">
           <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
@@ -1813,6 +2332,7 @@
       openFormPreviewModal(visit, school, tlLive, pendingItems);
     };
     const ciBtn = byId("btnTriggerCheckIn"); if (ciBtn) ciBtn.onclick = () => openCheckInModal(visit.id);
+    root.querySelectorAll("[data-start-bv]").forEach((btn) => btn.onclick = () => openBlockValidationModal(btn.dataset.startBv));
 
     root.querySelectorAll("[data-field]").forEach((el) => {
       const handler = () => {
@@ -1825,7 +2345,9 @@
         visit.answers[fk] = val;
         syncComputedTotals(visit, fk);
         if (!visit.status.startsWith("Draft") && !isSubmitted) visit.status = "Draft (In Progress)";
-        visit.trafficLight = computeTrafficLight(visit, school).level;
+        if (fk === "manualTrafficLight") visit.trafficLight = val || computeTrafficLight(visit, school).level;
+        else if (fk === "trafficLightRemark") visit.trafficLightRemark = String(val || "").trim();
+        else if (!visit.answers.manualTrafficLight) visit.trafficLight = computeTrafficLight(visit, school).level;
         saveState();
         if (el.dataset.liveRefresh === "1") renderSurvey(root);
         else {
@@ -1979,13 +2501,14 @@
   function openFormPreviewModal(visit, school, tlLive, blockers) {
     const SURVEY = getSurvey();
     if (!SURVEY) { showToast("Please hard-refresh the page.", "warning"); return; }
-    byId("formPreviewBody").innerHTML = SURVEY.renderOfficialPrintHtml({ visit, school, mode: "filled", data: DATA, fmtDate, getDistrict, getBlock, getCRC });
+    byId("formPreviewBody").innerHTML = SURVEY.renderOfficialPrintHtml({ visit, school, mode: "filled", data: DATA, fmtDate, getDistrict, getBlock, getCRC, blockValidation: getLatestValidationForVisit(visit.id) });
     const prevModal = bootstrap.Modal.getOrCreateInstance(byId("formPreviewModal"));
     byId("btnPreviewPrint").onclick = () => printOfficialForm(visit, school, "filled");
 
     const procBtn = byId("btnPreviewProceedSubmit");
     const isSubmitted = visit.status === "Submitted";
-    procBtn.classList.toggle("d-none", isSubmitted || isArchiveYear() || (!can("visits", "edit") && !can("visits", "create")));
+    const isCrcRole = state.session && state.session.role === "crc";
+    procBtn.classList.toggle("d-none", !isCrcRole || isSubmitted || isArchiveYear() || (!can("visits", "edit") && !can("visits", "create")));
     procBtn.onclick = () => {
       if (blockers.length > 0) {
         showToast(blockers[0].text, "danger");
@@ -2015,8 +2538,12 @@
 
   function handleSurveySubmit(visit, school, tlLive, blockers) {
     if (blockers.length > 0) { showToast(blockers[0].text, "danger"); return; }
-    visit.status = "Submitted"; visit.trafficLight = tlLive.level;
-    const a = visit.answers || {}; let autoCreated = 0;
+    const a = visit.answers || {};
+    const finalTL = a.manualTrafficLight || visit.trafficLight || tlLive.level;
+    visit.status = "Submitted";
+    visit.trafficLight = finalTL;
+    visit.trafficLightRemark = String(a.trafficLightRemark || visit.trafficLightRemark || "").trim();
+    let autoCreated = 0;
     const st = getSurvey()?.calcStaffTotals(a);
     const totalTeachers = st?.hasAny ? st.total : Number(a.teachersActual);
     if (Number(a.fireExtinguishersActual) < school.emmis.fireExtinguishers && !state.atts.some((x) => x.visitId === visit.id && x.mismatchField === "Fire Extinguishers")) {
@@ -2027,7 +2554,7 @@
       state.atts.unshift({ id: "ATT-2627-" + Math.floor(200 + Math.random() * 799), session: visit.session, visitId: visit.id, schoolCode: school.code, category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert", isMismatch: true, mismatchField: "Teaching Staff", emmisVal: school.emmis.teachers, groundVal: totalTeachers, issue: `Teaching staff mismatch: EMMIS shows ${school.emmis.teachers}, actual count is ${totalTeachers}.`, recommendedAction: "Update employee records in EMMIS.", owner: "School Operator / Block Office", dueDate: "2027-01-12", status: "Pending", atrRemarks: "", escalated: false });
       autoCreated++;
     }
-    logAudit(`Submitted ${visit.id} for ${school.name} (${tlLive.level.toUpperCase()})`);
+    logAudit(`Submitted ${visit.id} for ${school.name} (${finalTL.toUpperCase()})`);
     saveState(); showToast(`Report submitted!${autoCreated ? ` ${autoCreated} mismatch alert(s) added.` : ""}`, "success");
     renderNav(); renderSurvey(byId("viewRoot"));
   }
@@ -2035,7 +2562,7 @@
   function printOfficialForm(visit, school, mode = "filled") {
     const SURVEY = getSurvey();
     if (!SURVEY) { showToast("Please hard-refresh the page to print.", "warning"); return; }
-    const html = SURVEY.renderOfficialPrintHtml({ visit, school, mode, data: DATA, fmtDate, getDistrict, getBlock, getCRC });
+    const html = SURVEY.renderOfficialPrintHtml({ visit, school, mode, data: DATA, fmtDate, getDistrict, getBlock, getCRC, blockValidation: mode === "filled" ? getLatestValidationForVisit(visit.id) : null });
     const host = byId("printFormHost");
     host.innerHTML = html;
     document.body.classList.add("printing-official-form");
@@ -2052,8 +2579,10 @@
   // CLUSTER SCHOOLS VIEW (SMF-style!)
   // --------------------------------------------------------------------------
   function renderSchools(root) {
+    const sf = ensureLocFilter(state.schoolFilter);
     const filtered = scopedSchools().filter((s) => {
-      const f = state.schoolFilter, st = schoolStatsForYear(s.code);
+      const f = sf, st = schoolStatsForYear(s.code);
+      if (!matchesLocationFilter(s, f)) return false;
       if (f.mgmt !== "all" && s.mgmtType !== f.mgmt) return false;
       if (f.category !== "all" && s.category !== f.category) return false;
       if (f.traffic !== "all" && (st.trafficLight || "none") !== f.traffic) return false;
@@ -2061,26 +2590,30 @@
       return true;
     });
     const base = scopedSchools();
+    const role = state.session?.role;
+    const pageTitle = role === "hq" ? "All Schools (Statewide)" : role === "district" ? `${getDistrict(state.session.districtId)?.name || ""} District Schools` : role === "block" ? `${getBlock(state.session.blockId)?.name || ""} Block Schools` : role === "school" ? "My School Profile" : "Cluster Schools";
     root.innerHTML = `
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
-          <h1 class="h4 fw-bold mb-0">Cluster Schools — ${esc(state.selectedYear)}</h1>
+          <h1 class="h4 fw-bold mb-0">${esc(pageTitle)} — ${esc(state.selectedYear)}</h1>
           <div class="text-muted small">
             Total: <strong>${base.length}</strong> · PS: <strong>${base.filter((s) => s.category === "PS").length}</strong> · JHS: <strong>${base.filter((s) => s.category === "JHS").length}</strong> · SS: <strong>${base.filter((s) => s.category === "SS").length}</strong> · SSS: <strong>${base.filter((s) => s.category === "SSS").length}</strong>
           </div>
-          ${emmisBreadcrumb("Cluster Schools")}
+          ${emmisBreadcrumb(role === "crc" ? "Cluster Schools" : "Schools")}
         </div>
       </div>
       <search class="emmis-filter-bar mb-3">
         <div class="row g-2 align-items-end">
-          <div class="${showHealth() ? "col-md-5" : "col-md-7"}"><label class="form-label small mb-1" for="sfSearch">Search School / UDISE</label><input id="sfSearch" type="search" class="form-control" value="${esc(state.schoolFilter.search)}" placeholder="Search..."></div>
-          <div class="col-6 ${showHealth() ? "col-md-3" : "col-md-5"}"><label class="form-label small mb-1" for="sfCat">Category</label><select id="sfCat" class="form-select"><option value="all">All</option>${["PS","JHS","SS","SSS"].map((c) => `<option ${state.schoolFilter.category === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
-          ${showHealth() ? `<div class="col-6 col-md-4"><label class="form-label small mb-1" for="sfTL">Health Status</label><select id="sfTL" class="form-select"><option value="all">All</option><option value="green" ${state.schoolFilter.traffic === "green" ? "selected" : ""}>Green</option><option value="yellow" ${state.schoolFilter.traffic === "yellow" ? "selected" : ""}>Yellow</option><option value="red" ${state.schoolFilter.traffic === "red" ? "selected" : ""}>Red</option><option value="none" ${state.schoolFilter.traffic === "none" ? "selected" : ""}>Not Visited</option></select></div>` : ""}
+          <div class="col-md-3"><label class="form-label small mb-1" for="sfSearch">Search School / UDISE</label><input id="sfSearch" type="search" class="form-control" value="${esc(state.schoolFilter.search)}" placeholder="Search..."></div>
+          ${renderLocationFilterFields(sf, "sf")}
+          <div class="col-6 col-md-2"><label class="form-label small mb-1" for="sfCat">Category</label><select id="sfCat" class="form-select"><option value="all">All</option>${["PS","JHS","SS","SSS"].map((c) => `<option ${state.schoolFilter.category === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+          ${showHealth() ? `<div class="col-6 col-md-2"><label class="form-label small mb-1" for="sfTL">Health Status</label><select id="sfTL" class="form-select"><option value="all">All</option><option value="green" ${state.schoolFilter.traffic === "green" ? "selected" : ""}>Green</option><option value="yellow" ${state.schoolFilter.traffic === "yellow" ? "selected" : ""}>Yellow</option><option value="red" ${state.schoolFilter.traffic === "red" ? "selected" : ""}>Red</option><option value="none" ${state.schoolFilter.traffic === "none" ? "selected" : ""}>Not Visited</option></select></div>` : ""}
         </div>
       </search>
       <div class="emmis-card">${renderClusterSchoolsTableHtml(filtered)}</div>`;
 
     byId("sfSearch").oninput = (e) => { const pos = e.target.selectionStart; state.schoolFilter.search = e.target.value; renderSchools(root); const inp = byId("sfSearch"); inp.focus(); inp.setSelectionRange(pos, pos); };
+    bindLocationFilterFields(sf, "sf", () => { saveState(); renderSchools(root); });
     byId("sfCat").onchange = (e) => { state.schoolFilter.category = e.target.value; renderSchools(root); };
     const tlSel = byId("sfTL"); if (tlSel) tlSel.onchange = (e) => { state.schoolFilter.traffic = e.target.value; renderSchools(root); };
     bindSchoolTableActions(root);
@@ -2091,10 +2624,17 @@
   // --------------------------------------------------------------------------
   function renderATTs(root) {
     const allYear = scopedATTs();
+    const af = ensureLocFilter(state.attFilter);
+    const q = (af.search || "").toLowerCase();
     const list = allYear.filter((a) => {
-      if (state.attFilter.status !== "all" && a.status !== state.attFilter.status) return false;
-      if (state.attFilter.type === "mismatch" && !a.isMismatch) return false;
-      if (state.attFilter.type === "ground" && a.isMismatch) return false;
+      if (!matchesLocationFilter(getSchool(a.schoolCode), af)) return false;
+      if (af.status !== "all" && a.status !== af.status) return false;
+      if (af.type === "mismatch" && !a.isMismatch) return false;
+      if (af.type === "ground" && a.isMismatch) return false;
+      if (q) {
+        const scName = (getSchool(a.schoolCode)?.name || "").toLowerCase();
+        if (!(scName.includes(q) || a.issue.toLowerCase().includes(q) || a.id.toLowerCase().includes(q))) return false;
+      }
       return true;
     });
     root.innerHTML = `
@@ -2103,11 +2643,29 @@
           <h1 class="h4 fw-bold mb-0">Action Tracking (ATT / ATR / ANTR) — ${esc(state.selectedYear)}</h1>
           ${emmisBreadcrumb("Action Tracking")}
         </div>
-        ${can("att", "create") && !isArchiveYear() ? `<button class="btn btn-success btn-sm" id="btnNewAtt"><i class="bi bi-plus-circle me-1"></i> Assign Action</button>` : ""}
+        <div class="d-flex flex-wrap gap-2">
+          <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#attHowItWorks" aria-expanded="false"><i class="bi bi-info-circle me-1"></i> How Actions Work</button>
+          ${can("att", "create") && !isArchiveYear() ? `<button class="btn btn-success btn-sm" id="btnNewAtt"><i class="bi bi-plus-circle me-1"></i> Assign Action</button>` : ""}
+        </div>
       </div>
-      <div class="emmis-filter-bar mb-3"><div class="row g-2">
-        <div class="col-sm-6 col-md-4"><label class="form-label small mb-1" for="afStatus">Status</label><select id="afStatus" class="form-select"><option value="all">All</option>${["Overdue (ANTR)","Pending","In Progress","Closed"].map((x) => `<option ${state.attFilter.status === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
-        <div class="col-sm-6 col-md-4"><label class="form-label small mb-1" for="afType">Type</label><select id="afType" class="form-select"><option value="all">All</option><option value="mismatch" ${state.attFilter.type === "mismatch" ? "selected" : ""}>Data Mismatch</option><option value="ground" ${state.attFilter.type === "ground" ? "selected" : ""}>Visit Findings</option></select></div>
+      <div class="collapse mb-3" id="attHowItWorks">
+        <div class="emmis-card p-3 small" style="background:#f8fafc;border-left:4px solid #346cb0;">
+          <div class="fw-bold text-dark mb-1"><i class="bi bi-lightbulb me-1 text-primary"></i>How ATT / ATR / ANTR Actions Are Created &amp; Resolved</div>
+          <ul class="mb-0 ps-3 text-muted" style="line-height:1.5;">
+            <li><strong>Auto-Created (EMMIS Mismatch):</strong> When a CRCC submits a survey and <em>Teaching Staff</em> or <em>Functional Fire Extinguishers</em> differ from EMMIS records, an <strong>EMMIS Mismatch Alert</strong> is automatically added here.</li>
+            <li><strong>Manually Assigned:</strong> CRCC and Block officers can click <strong>Assign Action</strong> (or create one during a Block Surprise Visit) for ground findings such as drinking water, toilets, or safety drills.</li>
+            <li><strong>Action Taken (ATR):</strong> School Admin / Operator updates progress &amp; remarks (<em>In Progress</em>) after fixing the issue.</li>
+            <li><strong>Verify, Close &amp; Escalate:</strong> CRCC can update field follow-ups, mark resolved/verified items <strong>Closed</strong>, or <strong>Escalate</strong> unresolved issues to Block/District. Block, District &amp; HQ review, escalate, and close final actions.</li>
+            <li><strong>Overdue (ANTR):</strong> Open actions past their due date are flagged as <em>Action Not Taken Report (ANTR)</em>.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="emmis-filter-bar mb-3"><div class="row g-2 align-items-end">
+        <div class="col-md-3"><label class="form-label small mb-1" for="afSearch">Search School / Issue / ID</label><input id="afSearch" type="search" class="form-control" value="${esc(af.search || "")}" placeholder="Search..."></div>
+        ${renderLocationFilterFields(af, "af")}
+        <div class="col-6 col-md-2"><label class="form-label small mb-1" for="afStatus">Status</label><select id="afStatus" class="form-select"><option value="all">All</option>${["Overdue (ANTR)","Pending","In Progress","Closed"].map((x) => `<option ${af.status === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-1" for="afType">Type</label><select id="afType" class="form-select"><option value="all">All</option><option value="mismatch" ${af.type === "mismatch" ? "selected" : ""}>Data Mismatch</option><option value="ground" ${af.type === "ground" ? "selected" : ""}>Visit Findings</option></select></div>
+        <div class="col-12 col-md-2"><button type="button" class="btn btn-light btn-sm w-100 border" id="btnAfReset" style="min-block-size:36px;"><i class="bi bi-x-circle me-1"></i> Clear</button></div>
       </div></div>
       <div class="row g-2 mb-3">
         <div class="col-6 col-md-3"><div class="kpi-tile kpi-red py-2 px-3"><div><div class="kpi-label">Overdue</div><div class="kpi-value fs-4">${allYear.filter((a) => a.status === "Overdue (ANTR)").length}</div></div></div></div>
@@ -2115,7 +2673,7 @@
         <div class="col-6 col-md-3"><div class="kpi-tile kpi-info py-2 px-3"><div><div class="kpi-label">In Progress</div><div class="kpi-value fs-4">${allYear.filter((a) => a.status === "Pending" || a.status === "In Progress").length}</div></div></div></div>
         <div class="col-6 col-md-3"><div class="kpi-tile kpi-green py-2 px-3"><div><div class="kpi-label">Closed</div><div class="kpi-value fs-4">${allYear.filter((a) => a.status === "Closed").length}</div></div></div></div>
       </div>
-      <div class="emmis-card"><div tabindex="0" role="region" aria-label="Action points" class="table-wrapper stack-on-mobile">
+      <div class="emmis-card">${renderAttLegendStrip()}<div tabindex="0" role="region" aria-label="Action points" class="table-wrapper stack-on-mobile">
         <table>
           <thead><tr><th>ID &amp; School</th><th>Issue &amp; Action</th><th>Responsible &amp; Due</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
@@ -2125,72 +2683,27 @@
               <td data-label="Owner"><div class="small">${esc(a.owner)}</div><div class="text-muted" style="font-size:.72rem;">Due: ${esc(fmtDate(a.dueDate))}</div></td>
               <td data-label="Status"><span class="badge ${a.status === "Closed" ? "text-bg-success" : a.status === "Overdue (ANTR)" ? "text-bg-danger" : a.status === "In Progress" ? "text-bg-info" : "text-bg-warning"}">${esc(a.status)}</span>${a.escalated ? `<div class="text-danger mt-1" style="font-size:.7rem;">Escalated</div>` : ""}</td>
               <td data-label="Actions"><div class="d-flex flex-wrap gap-1 justify-content-end">
-                ${!isArchiveYear() && (can("att", "updateATR") || can("att", "close")) ? `<button class="btn btn-sm btn-outline-primary" data-atr="${a.id}">Update</button>` : ""}
+                ${a.visitId ? `<button class="btn btn-sm btn-outline-secondary" data-att-visit="${esc(a.visitId)}" title="Open linked visit"><i class="bi bi-eye me-1"></i>Visit</button>` : ""}
+                ${!isArchiveYear() && (can("att", "updateATR") || can("att", "close")) ? `<button class="btn btn-sm btn-outline-primary" data-atr="${a.id}">${can("att", "close") ? "Update / Close" : "Update ATR"}</button>` : ""}
                 ${!isArchiveYear() && can("att", "escalate") && !a.escalated && a.status !== "Closed" ? `<button class="btn btn-sm btn-outline-danger" data-esc="${a.id}">Escalate</button>` : ""}
               </div></td>
-            </tr>`).join("") || `<tr><td colspan="5" class="text-center text-muted py-4">No actions for ${esc(state.selectedYear)}.</td></tr>`}
+            </tr>`).join("") || `<tr><td colspan="5" class="text-center text-muted py-4">No actions match your filters for ${esc(state.selectedYear)}.</td></tr>`}
           </tbody>
         </table>
       </div></div>`;
-    byId("afStatus").onchange = (e) => { state.attFilter.status = e.target.value; renderATTs(root); };
-    byId("afType").onchange = (e) => { state.attFilter.type = e.target.value; renderATTs(root); };
+    byId("afSearch").oninput = (e) => { const pos = e.target.selectionStart; af.search = e.target.value; renderATTs(root); const inp = byId("afSearch"); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } };
+    bindLocationFilterFields(af, "af", () => { saveState(); renderATTs(root); });
+    byId("afStatus").onchange = (e) => { af.status = e.target.value; renderATTs(root); };
+    byId("afType").onchange = (e) => { af.type = e.target.value; renderATTs(root); };
+    byId("btnAfReset").onclick = () => { state.attFilter = { status: "all", type: "all", search: "", districtId: "all", blockId: "all", crcCode: "all" }; renderATTs(root); };
     const newBtn = byId("btnNewAtt"); if (newBtn) newBtn.onclick = openAddAttModal;
+    root.querySelectorAll("[data-att-visit]").forEach((b) => b.onclick = () => { state.activeVisitId = b.dataset.attVisit; state.activeWizardStep = 0; navigate("survey"); });
     root.querySelectorAll("[data-atr]").forEach((b) => b.onclick = () => openAtrModal(b.dataset.atr));
     root.querySelectorAll("[data-esc]").forEach((b) => b.onclick = () => { const item = state.atts.find((x) => x.id === b.dataset.esc); item.escalated = true; logAudit(`Escalated ${item.id}`); saveState(); showToast("Action escalated.", "warning"); renderATTs(root); });
   }
 
   function renderReports(root) {
-    if (state.session.role === "crc") {
-      renderCrcVisitsReport(root);
-      return;
-    }
-    const yearsAsc = [...DATA.ACADEMIC_YEARS].reverse();
-    root.innerHTML = `
-      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <div>
-          <h1 class="h4 fw-bold mb-0">Reports &amp; Year-Wise Trends</h1>
-          ${emmisBreadcrumb("Reports & Trends")}
-        </div>
-        <div class="d-flex gap-2 no-print">
-          <button class="btn btn-sm btn-outline-success" id="btnExportCsv"><i class="bi bi-filetype-csv me-1"></i> Export Excel / CSV</button>
-          <button class="btn btn-sm btn-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i> Print Report</button>
-        </div>
-      </div>
-      <div class="emmis-card mb-3"><div class="emmis-card-header"><h2 class="h6 fw-bold mb-0">Year-over-Year School Status</h2></div><div class="p-3"><div class="chart-box"><canvas id="chartYoY"></canvas></div></div></div>
-      <div class="emmis-card mb-3"><div class="emmis-card-header"><h2 class="h6 fw-bold mb-0">Cluster Coverage Summary</h2></div>
-        <div tabindex="0" role="region" aria-label="Cluster coverage" class="table-wrapper stack-on-mobile">
-          <table>
-            <thead><tr><th>District / Block</th><th>Cluster</th><th>Dept of Edn</th><th>Other</th><th>Total</th><th>Status</th></tr></thead>
-            <tbody>${DATA.CLUSTER_WORKLOAD.map((c) => `<tr>
-              <th>${esc(c.district)}<div class="fw-normal text-muted" style="font-size:.73rem;">${esc(c.block)}</div></th>
-              <td data-label="Cluster">${esc(c.crc)}</td>
-              <td data-label="Dept of Edn"><strong>${c.deptEdn}</strong></td>
-              <td data-label="Other">${c.other}</td>
-              <td data-label="Total"><strong>${c.deptEdn + c.other}</strong></td>
-              <td data-label="Status">${c.deptEdn === 0 ? `<span class="tl-badge tl-yellow"><span class="tl-dot"></span>${esc(c.note)}</span>` : `<span class="tl-badge tl-green"><span class="tl-dot"></span>${esc(c.note)}</span>`}</td>
-            </tr>`).join("")}</tbody>
-          </table>
-        </div>
-      </div>
-      <div class="emmis-card"><div class="emmis-card-header"><h2 class="h6 fw-bold mb-0">Recent Activity</h2></div><div class="p-3"><ul class="list-group list-group-flush small">${state.auditLog.slice(0, 8).map((l) => `<li class="list-group-item px-0 d-flex flex-wrap justify-content-between gap-2"><span><strong>${esc(l.actor)}</strong> — ${esc(l.action)}</span><span class="text-muted">${esc(l.time)}</span></li>`).join("")}</ul></div></div>`;
-    if (window.Chart) {
-      charts.push(new Chart(byId("chartYoY"), {
-        type: "bar",
-        data: { labels: yearsAsc.map((y) => y.id), datasets: [
-          { label: "Green", data: yearsAsc.map((y) => scopedVisits(y.id).filter((v) => v.trafficLight === "green").length), backgroundColor: "#16a34a", borderRadius: 5 },
-          { label: "Yellow", data: yearsAsc.map((y) => scopedVisits(y.id).filter((v) => v.trafficLight === "yellow").length), backgroundColor: "#f5b82e", borderRadius: 5 },
-          { label: "Red", data: yearsAsc.map((y) => scopedVisits(y.id).filter((v) => v.trafficLight === "red").length), backgroundColor: "#dc2626", borderRadius: 5 }
-        ]},
-        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }, plugins: { legend: { position: "bottom" } } }
-      }));
-    }
-    byId("btnExportCsv").onclick = () => {
-      const rows = [["District","Block","Cluster","DeptOfEdn","Other","Note"]];
-      DATA.CLUSTER_WORKLOAD.forEach((c) => rows.push([c.district, c.block, `"${c.crc}"`, c.deptEdn, c.other, `"${c.note}"`]));
-      const blob = new Blob([rows.map((r) => r.join(",")).join("\n")], { type: "text/csv" });
-      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `Cluster_Report_${state.selectedYear}.csv`; a.click();
-      showToast("CSV exported.", "success");
-    };
+    renderCrcVisitsReport(root);
   }
 
   // --------------------------------------------------------------------------
@@ -2203,10 +2716,11 @@
     }
     const headers = [
       "Sl. No.", "Visit ID", "School Name", "UDISE Code", "Category",
-      "Scheduled Date", "Check-In", "Check-In Time", "Status", "Photos", "Notes / Remarks"
+      "Scheduled Date", "Check-In", "Check-In Time", "Status", "Rating (G/Y/R)", "Rating Remark", "Block Validated", "Photos", "Notes / Remarks"
     ];
     const dataRows = rows.map((v, idx) => {
       const sc = getSchool(v.schoolCode);
+      const eff = getEffectiveVisitRating(v);
       return [
         idx + 1,
         v.id,
@@ -2217,6 +2731,9 @@
         v.checkedIn ? "Verified" : "Pending",
         v.checkInTime || "—",
         v.status,
+        eff.level ? eff.level.toUpperCase() : "—",
+        eff.remark || "",
+        eff.validation ? `${eff.validation.validationStatus} (Block: ${eff.validation.trafficLight.toUpperCase()})` : "Not Validated",
         (v.photos || []).length,
         v.notes || ""
       ];
@@ -2269,11 +2786,12 @@
   }
 
   function renderCrcVisitsReport(root) {
-    const rf = state.crcReportFilter || (state.crcReportFilter = { search: "", period: "year", fromDate: "", toDate: "", status: "all", category: "all", checkIn: "all", page: 1, pageSize: 5 });
+    const rf = ensureLocFilter(state.crcReportFilter || (state.crcReportFilter = { search: "", period: "year", fromDate: "", toDate: "", status: "all", category: "all", checkIn: "all", page: 1, pageSize: 5 }));
     const allYearVisits = [...scopedVisits()].sort((a, b) => String(b.scheduledDate).localeCompare(String(a.scheduledDate)));
 
     const filtered = allYearVisits.filter((v) => {
       const sc = getSchool(v.schoolCode);
+      if (!matchesLocationFilter(sc, rf)) return false;
       if (rf.period === "month" && String(v.scheduledDate).slice(0, 7) !== state.selectedMonth) return false;
       if (rf.period === "custom") {
         if (rf.fromDate && v.scheduledDate < rf.fromDate) return false;
@@ -2321,6 +2839,9 @@
           ${emmisBreadcrumb("Reports")}
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2 no-print">
+          <button type="button" class="btn btn-primary btn-sm" id="btnOpenConsolReport">
+            <i class="bi bi-file-earmark-bar-graph me-1"></i> Consolidated Report
+          </button>
           <div class="dropdown">
             <button type="button" class="btn btn-success btn-sm dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
               <i class="bi bi-file-earmark-excel me-1"></i> Export
@@ -2360,6 +2881,7 @@
             <label class="form-label" for="crSearch">Search School / UDISE / Visit ID</label>
             <input id="crSearch" type="search" class="form-control" value="${esc(rf.search)}" placeholder="Search...">
           </div>
+          ${renderLocationFilterFields(rf, "cr")}
           <div class="col-6 col-md-2">
             <label class="form-label" for="crPeriod">Period</label>
             <select id="crPeriod" class="form-select">
@@ -2440,6 +2962,7 @@
           </div>
         </div>
 
+        ${renderVisitStatusLegendStrip(state.session?.role)}
         <div tabindex="0" role="region" aria-label="CRCC visits and schedules report" class="table-wrapper stack-on-mobile">
           <table>
             <thead>
@@ -2461,23 +2984,28 @@
               ${pageRows.map((v, i) => {
                 const sc = getSchool(v.schoolCode);
                 const isFuture = v.scheduledDate > TODAY && v.status === "Scheduled";
-                const actLbl = v.status === "Submitted" ? "View" : isFuture ? "View" : v.checkedIn ? "Resume" : "Check In";
+                const isCrc = state.session?.role === "crc";
+                const actLbl = !isCrc ? "View" : v.status === "Submitted" ? "View" : isFuture ? "View" : v.checkedIn ? "Resume" : "Check In";
+                const locSub = !isCrc ? ` · ${esc(getDistrict(sc?.districtId)?.name || "")} / ${esc(getBlock(sc?.blockId)?.name || "")} · ${esc(v.officerName)}` : "";
                 return `<tr>
                   <td data-label="Sl. No.">${startIdx + i + 1}</td>
                   <td data-label="Visit ID" class="text-nowrap small fw-semibold">${esc(v.id)}</td>
                   <th>
                     <div>${esc(sc?.name || v.schoolCode)}</div>
-                    <div class="fw-normal text-muted" style="font-size:.72rem;">UDISE: ${esc(sc?.udise || "—")}</div>
+                    <div class="fw-normal text-muted" style="font-size:.72rem;">UDISE: ${esc(sc?.udise || "—")}${locSub}</div>
                   </th>
                   <td data-label="Category"><span class="badge text-bg-light border text-dark">${esc(sc?.category || "")}</span></td>
                   <td data-label="Date" class="text-nowrap">${esc(fmtDate(v.scheduledDate))}</td>
                   <td data-label="Check-In">${v.checkedIn ? `<span class="badge text-bg-success"><i class="bi bi-geo-alt-fill me-1"></i>Verified</span>` : `<span class="badge text-bg-light text-dark border">Pending</span>`}</td>
                   <td data-label="Check-In Time" class="small text-nowrap">${esc(v.checkInTime || "—")}</td>
-                  <td data-label="Status">${visitStatusBadge(v.status)}</td>
+                  <td data-label="Status">${visitStatusBadge(v.status)}${showHealth() ? ` ${trafficBadge(getEffectiveVisitRating(v).level, getEffectiveVisitRating(v).source)}` : ""}${getLatestValidationForVisit(v.id) ? ` <span class="badge text-bg-info text-white" title="Validated by Block Officer (takes priority)"><i class="bi bi-patch-check-fill"></i></span>` : ""}</td>
                   <td data-label="Photos" class="text-center">${(v.photos || []).length}</td>
-                  <td data-label="Notes" class="small text-muted" style="max-width:200px;">${esc(v.notes || "—")}</td>
+                  <td data-label="Notes" class="small text-muted" style="max-width:200px;">${esc(v.notes || v.trafficLightRemark || "—")}</td>
                   <td data-label="Action" class="text-end no-print">
-                    <button type="button" class="btn btn-sm ${v.status === "Submitted" || isFuture ? "btn-outline-secondary" : "btn-outline-primary"}" data-cr-open="${v.id}" style="min-block-size:30px;">${actLbl}</button>
+                    <div class="d-flex gap-1 justify-content-end flex-wrap">
+                      <button type="button" class="btn btn-sm ${v.status === "Submitted" || isFuture ? "btn-outline-secondary" : "btn-outline-primary"}" data-cr-open="${v.id}" style="min-block-size:30px;">${actLbl}</button>
+                      ${state.session?.role === "block" && v.status === "Submitted" && !isArchiveYear() ? `<button type="button" class="btn btn-sm btn-primary" data-start-bv="${v.id}" style="min-block-size:30px;"><i class="bi bi-patch-check"></i></button>` : ""}
+                    </div>
                   </td>
                 </tr>`;
               }).join("") || `<tr><td colspan="11" class="text-center text-muted py-4">No visits or schedules match your filters.</td></tr>`}
@@ -2523,6 +3051,7 @@
       if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
     };
     byId("crPeriod").onchange = (e) => { rf.period = e.target.value; rerender(true); };
+    bindLocationFilterFields(rf, "cr", () => rerender(true));
     const fromEl = byId("crFrom"); if (fromEl) fromEl.onchange = (e) => { rf.fromDate = e.target.value; rerender(true); };
     const toEl = byId("crTo"); if (toEl) toEl.onchange = (e) => { rf.toDate = e.target.value; rerender(true); };
     byId("crStatus").onchange = (e) => { rf.status = e.target.value; rerender(true); };
@@ -2531,7 +3060,7 @@
     byId("crPageSize").onchange = (e) => { rf.pageSize = e.target.value === "all" ? "all" : Number(e.target.value); rerender(true); };
 
     byId("btnCrReset").onclick = () => {
-      state.crcReportFilter = { search: "", period: "year", fromDate: "", toDate: "", status: "all", category: "all", checkIn: "all", page: 1, pageSize: rf.pageSize };
+      state.crcReportFilter = { search: "", period: "year", fromDate: "", toDate: "", status: "all", category: "all", checkIn: "all", districtId: "all", blockId: "all", crcCode: "all", page: 1, pageSize: rf.pageSize };
       saveState();
       renderCrcVisitsReport(root);
     };
@@ -2558,6 +3087,748 @@
     byId("btnExpAll").onclick = () => exportReportRows(allYearVisits, "All Data");
     byId("btnExpFilteredAll").onclick = () => exportReportRows(filtered, "Filtered All Pages");
     byId("btnExpFilteredPage").onclick = () => exportReportRows(pageRows, `Filtered Page ${rf.page}`);
+    const bCons = byId("btnOpenConsolReport");
+    if (bCons) bCons.onclick = () => openConsolidatedReportModal();
+    root.querySelectorAll("[data-start-bv]").forEach((btn) => btn.onclick = () => openBlockValidationModal(btn.dataset.startBv));
+  }
+
+  function renderBlockValidations(root) {
+    const role = state.session?.role;
+    const isBlock = role === "block" && !isArchiveYear();
+    const bf = ensureLocFilter(state.bvFilter || (state.bvFilter = { search: "", verdict: "all" }));
+    const allBvs = [...scopedBlockValidations()].sort((a, b) => String(b.visitDate).localeCompare(String(a.visitDate)));
+    const q = (bf.search || "").toLowerCase();
+    const list = allBvs.filter((bv) => {
+      const sc = getSchool(bv.schoolCode);
+      if (!matchesLocationFilter(sc, bf)) return false;
+      if (bf.verdict !== "all" && bv.validationStatus !== bf.verdict) return false;
+      if (q && !(
+        (sc?.name || "").toLowerCase().includes(q) ||
+        (bv.officerName || "").toLowerCase().includes(q) ||
+        (bv.crcOfficerName || "").toLowerCase().includes(q) ||
+        (bv.feedbackToCrc || "").toLowerCase().includes(q) ||
+        bv.id.toLowerCase().includes(q)
+      )) return false;
+      return true;
+    });
+
+    const pageTitle = role === "block" ? "Surprise Visits & CRC Validations" : role === "crc" ? "Block Validation & Feedback on My Surveys" : "Block Surprise Visits & Validations";
+    const subDesc = role === "block"
+      ? "Optional random surprise visits on CRCC-submitted surveys (separate from the original CRCC report). When validated, Block rating & info get priority."
+      : role === "crc"
+        ? "View what your Block Officer validated on your submitted surveys along with feedback and Green / Yellow / Red rating."
+        : "Review random surprise visits and data validations conducted by Block Officers across clusters.";
+
+    const cVerified = allBvs.filter((b) => String(b.validationStatus).startsWith("Fully")).length;
+    const cPartial = allBvs.filter((b) => String(b.validationStatus).startsWith("Partially")).length;
+    const cDisc = allBvs.filter((b) => String(b.validationStatus).startsWith("Discrepancy")).length;
+    const pendingPool = isBlock ? scopedVisits().filter((v) => v.status === "Submitted" && !getLatestValidationForVisit(v.id)).length : 0;
+
+    root.innerHTML = `
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+          <h1 class="h4 fw-bold mb-0">${esc(pageTitle)} — ${esc(state.selectedYear)}</h1>
+          <div class="text-muted small">${esc(subDesc)}</div>
+          ${emmisBreadcrumb(role === "block" ? "Surprise Visits" : "Block Validations")}
+        </div>
+        ${isBlock ? `<button type="button" class="btn btn-primary btn-sm" id="btnNewSurpriseVisit"><i class="bi bi-geo-alt-fill me-1"></i>New Surprise Visit / Validate</button>` : ""}
+      </div>
+
+      <search class="emmis-filter-bar mb-3">
+        <div class="row g-2 align-items-end">
+          <div class="col-md-3"><label class="form-label small mb-1" for="bvSearch">Search School / Officer / Feedback</label><input id="bvSearch" type="search" class="form-control" value="${esc(bf.search || "")}" placeholder="Search..."></div>
+          ${renderLocationFilterFields(bf, "bv")}
+          <div class="col-6 col-md-2"><label class="form-label small mb-1" for="bvVerdict">Verdict</label>
+            <select id="bvVerdict" class="form-select">
+              <option value="all">All Verdicts</option>
+              <option value="Fully Verified / Accurate" ${bf.verdict === "Fully Verified / Accurate" ? "selected" : ""}>Fully Verified</option>
+              <option value="Partially Accurate (Minor Variance)" ${bf.verdict === "Partially Accurate (Minor Variance)" ? "selected" : ""}>Partially Accurate</option>
+              <option value="Discrepancy Found (Needs Revision)" ${bf.verdict === "Discrepancy Found (Needs Revision)" ? "selected" : ""}>Discrepancy Found</option>
+            </select>
+          </div>
+          <div class="col-6 col-md-2"><button type="button" class="btn btn-light btn-sm w-100 border" id="btnBvReset" style="min-block-size:36px;"><i class="bi bi-x-circle me-1"></i> Clear</button></div>
+        </div>
+      </search>
+
+      <div class="row g-2 mb-3">
+        <div class="col-6 col-md-3"><div class="kpi-tile py-2 px-3"><div><div class="kpi-label">Total Validations</div><div class="kpi-value fs-4">${allBvs.length}</div></div></div></div>
+        <div class="col-6 col-md-3"><div class="kpi-tile kpi-green py-2 px-3"><div><div class="kpi-label">Fully Verified</div><div class="kpi-value fs-4">${cVerified}</div></div></div></div>
+        <div class="col-6 col-md-3"><div class="kpi-tile kpi-yellow py-2 px-3"><div><div class="kpi-label">Partially Accurate</div><div class="kpi-value fs-4">${cPartial}</div></div></div></div>
+        <div class="col-6 col-md-3"><div class="kpi-tile kpi-red py-2 px-3"><div><div class="kpi-label">${isBlock ? "Discrepancies / Pending" : "Discrepancies"}</div><div class="kpi-value fs-4">${cDisc}${isBlock ? ` <span class="fs-6 text-muted fw-normal">/ ${pendingPool} left</span>` : ""}</div></div></div></div>
+      </div>
+
+      <div class="emmis-card">
+        ${renderValidationLegendStrip()}
+        <div tabindex="0" role="region" aria-label="Block surprise visits and validations" class="table-wrapper stack-on-mobile">
+          <table>
+            <thead>
+              <tr>
+                <th>School &amp; Visit Info</th>
+                <th>Ratings (CRCC → Block)</th>
+                <th>Verdict &amp; Check-In</th>
+                <th>Feedback to CRCC</th>
+                <th>Overall Feedback</th>
+                <th class="text-end">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.map((bv) => {
+                const sc = getSchool(bv.schoolCode);
+                return `<tr>
+                  <th>
+                    <div>${esc(sc?.name || bv.schoolCode)}</div>
+                    <div class="fw-normal text-muted" style="font-size:.72rem;">${esc(bv.id)} · Validated ${esc(fmtDate(bv.visitDate))} by ${esc(bv.officerName)}</div>
+                    <div class="fw-normal text-muted" style="font-size:.71rem;">Linked CRCC Visit: ${esc(bv.crcVisitId)} (${esc(bv.crcOfficerName || "")})</div>
+                  </th>
+                  <td data-label="Ratings">
+                    <div class="d-flex flex-wrap align-items-center gap-1 justify-content-end justify-content-md-start">
+                      <span class="small text-muted">CRCC:</span> ${trafficBadge(bv.crcTrafficLight)}
+                      <i class="bi bi-arrow-right text-muted"></i>
+                      <span class="small text-muted">Block:</span> ${trafficBadge(bv.trafficLight)}
+                    </div>
+                    ${bv.trafficLightRemark ? `<div class="text-muted mt-1" style="font-size:.72rem;">${esc(bv.trafficLightRemark)}</div>` : ""}
+                  </td>
+                  <td data-label="Verdict">
+                    ${validationVerdictBadge(bv.validationStatus)}
+                    <div class="text-success mt-1" style="font-size:.71rem;"><i class="bi bi-geo-alt-fill me-1"></i>GPS ${esc(bv.checkInDistanceM)}m · ${esc(bv.checkInTime || "")}</div>
+                  </td>
+                  <td data-label="Feedback to CRCC" class="small">${esc(bv.feedbackToCrc || "—")}</td>
+                  <td data-label="Overall Feedback" class="small text-muted">${esc(bv.overallFeedback || "—")}</td>
+                  <td data-label="Action" class="text-end">
+                    <div class="d-flex gap-1 justify-content-end flex-wrap">
+                      <button type="button" class="btn btn-sm btn-outline-secondary" data-bv-open-visit="${esc(bv.crcVisitId)}">View CRCC Survey</button>
+                      ${isBlock ? `<button type="button" class="btn btn-sm btn-outline-primary" data-start-bv="${esc(bv.crcVisitId)}">Re-Validate</button>` : ""}
+                    </div>
+                  </td>
+                </tr>`;
+              }).join("") || `<tr><td colspan="6" class="text-center text-muted py-4">No Block validation records found for ${esc(state.selectedYear)}.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+    byId("bvSearch").oninput = (e) => { const pos = e.target.selectionStart; bf.search = e.target.value; renderBlockValidations(root); const inp = byId("bvSearch"); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } };
+    bindLocationFilterFields(bf, "bv", () => { saveState(); renderBlockValidations(root); });
+    byId("bvVerdict").onchange = (e) => { bf.verdict = e.target.value; renderBlockValidations(root); };
+    byId("btnBvReset").onclick = () => { state.bvFilter = { search: "", verdict: "all", districtId: "all", blockId: "all", crcCode: "all" }; renderBlockValidations(root); };
+    const newBtn = byId("btnNewSurpriseVisit");
+    if (newBtn) newBtn.onclick = () => openBlockValidationModal(null);
+    root.querySelectorAll("[data-bv-open-visit]").forEach((b) => b.onclick = () => { state.activeVisitId = b.dataset.bvOpenVisit; state.activeWizardStep = 0; navigate("survey"); });
+    root.querySelectorAll("[data-start-bv]").forEach((b) => b.onclick = () => openBlockValidationModal(b.dataset.startBv));
+  }
+
+  function openBlockValidationModal(preselectVisitId = null) {
+    if (state.session?.role !== "block") {
+      showToast("Only Block Officers can conduct Surprise Visits & Validations.", "warning");
+      return;
+    }
+    const candidates = scopedVisits()
+      .filter((v) => v.status === "Submitted")
+      .sort((a, b) => String(b.scheduledDate).localeCompare(String(a.scheduledDate)));
+
+    if (!candidates.length) {
+      showToast("No submitted CRCC surveys found in this block to validate yet.", "warning");
+      return;
+    }
+
+    let step = 1; // 1 = select school + check-in, 2 = validate & feedback
+    let selectedVisitId = preselectVisitId && candidates.some((c) => c.id === preselectVisitId) ? preselectVisitId : candidates[0].id;
+    let checkInInfo = null;
+
+    const modalEl = byId("blockValidationModal");
+    const body = byId("blockValidationBody");
+    const btnBack = byId("btnBvBack");
+    const btnCheckIn = byId("btnBvDoCheckIn");
+    const btnSubmit = byId("btnBvSubmit");
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+
+    const renderStep = () => {
+      const visit = getVisit(selectedVisitId);
+      const school = getSchool(visit.schoolCode);
+      const radius = state.config.gpsRadiusM;
+
+      btnBack.classList.toggle("d-none", step === 1);
+      btnCheckIn.classList.toggle("d-none", step !== 1);
+      btnSubmit.classList.toggle("d-none", step !== 2);
+
+      if (step === 1) {
+        const a = visit.answers || {};
+        body.innerHTML = `
+          <div class="alert alert-info py-2 px-3 small mb-3">
+            <i class="bi bi-info-circle me-1"></i><strong>Separate Surprise Visit Record:</strong> This validation never overwrites the CRCC's submitted survey. Your verdict, rating, and feedback will be saved separately and visible to the CRCC, District, and HQ.
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold small" for="bvVisitSelect">Select School (CRCC-Submitted Survey)</label>
+            <select id="bvVisitSelect" class="form-select">
+              ${candidates.map((v) => {
+                const sc = getSchool(v.schoolCode);
+                const already = getLatestValidationForVisit(v.id);
+                return `<option value="${v.id}" ${v.id === selectedVisitId ? "selected" : ""}>${esc(sc?.name || v.schoolCode)} (${esc(sc?.category || "")}) — ${esc(fmtDate(v.scheduledDate))} by ${esc(v.officerName)} [${(v.trafficLight || "—").toUpperCase()}]${already ? " · Validated" : ""}</option>`;
+              }).join("")}
+            </select>
+          </div>
+          <div class="p-2 p-md-3 rounded-2 border bg-light mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div class="fw-bold small text-dark">CRCC Submitted Summary (${esc(visit.id)})</div>
+              <div class="d-flex align-items-center gap-1">${trafficBadge(visit.trafficLight)}</div>
+            </div>
+            <div class="row g-2" style="font-size:.78rem;">
+              <div class="col-6 col-md-3"><span class="text-muted">Teachers:</span> <strong>${esc(a.teachersActual ?? "—")}</strong> <span class="text-muted">(EMMIS ${school.emmis.teachers})</span></div>
+              <div class="col-6 col-md-3"><span class="text-muted">Extinguishers:</span> <strong>${esc(a.fireExtinguishersActual ?? "—")}</strong> <span class="text-muted">(EMMIS ${school.emmis.fireExtinguishers})</span></div>
+              <div class="col-6 col-md-3"><span class="text-muted">Drinking Water:</span> <strong>${esc(a.drinkingWaterActual || "—")}</strong></div>
+              <div class="col-6 col-md-3"><span class="text-muted">CWSN Toilet:</span> <strong>${esc(a.cwsnToiletActual || "—")}</strong></div>
+              <div class="col-12"><span class="text-muted">CRCC Status Remark:</span> ${esc(visit.trafficLightRemark || "No remark added.")}</div>
+            </div>
+          </div>
+          <h3 class="h6 fw-bold mb-2"><i class="bi bi-geo-alt-fill text-primary me-1"></i>Step 1: Block Officer On-Campus Check-In</h3>
+          <div class="mb-2">
+            <label for="bvDistSlider" class="form-label small d-flex justify-content-between"><span>Distance from School Campus</span><strong id="bvDistVal">${school.hasGIS ? "35 m" : "No Pin"}</strong></label>
+            <input type="range" class="form-range" id="bvDistSlider" min="10" max="600" step="5" value="35" ${school.hasGIS ? "" : "disabled"}>
+          </div>
+          <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" id="bvMockGps">
+            <label class="form-check-label small" for="bvMockGps">Simulate fake location detected</label>
+          </div>
+          <div id="bvGpsStatus" class="alert alert-success py-2 px-3 small mb-0"></div>`;
+
+        byId("bvVisitSelect").onchange = (e) => { selectedVisitId = e.target.value; renderStep(); };
+        const updateGps = () => {
+          const mock = byId("bvMockGps").checked;
+          const dist = Number(byId("bvDistSlider").value);
+          const stBox = byId("bvGpsStatus");
+          byId("bvDistVal").textContent = school.hasGIS ? `${dist} m` : "No Pin";
+          if (mock) { stBox.className = "alert alert-danger py-2 px-3 small mb-0"; stBox.textContent = "Blocked: Fake location detected."; }
+          else if (!school.hasGIS) { stBox.className = "alert alert-warning py-2 px-3 small mb-0"; stBox.textContent = "Location pin missing — current coordinates will be logged."; }
+          else if (dist > radius) { stBox.className = "alert alert-danger py-2 px-3 small mb-0"; stBox.textContent = `Too far (${dist}m > ${radius}m allowed).`; }
+          else { stBox.className = "alert alert-success py-2 px-3 small mb-0"; stBox.textContent = `Verified inside school premises (${dist}m). Ready to proceed.`; }
+        };
+        byId("bvDistSlider").oninput = updateGps;
+        byId("bvMockGps").onchange = updateGps;
+        updateGps();
+
+        btnCheckIn.onclick = () => {
+          if (byId("bvMockGps").checked) { showToast("Blocked: Fake location detected.", "danger"); return; }
+          const dist = Number(byId("bvDistSlider").value);
+          if (school.hasGIS && dist > radius) { showToast("Too far from school campus to check in.", "danger"); return; }
+          checkInInfo = {
+            distM: school.hasGIS ? dist : 0,
+            lat: school.lat ? +(school.lat + 0.0001).toFixed(4) : 27.3380,
+            lng: school.lng ? +(school.lng + 0.0001).toFixed(4) : 88.6130,
+            time: nowLabel()
+          };
+          step = 2;
+          renderStep();
+        };
+      } else {
+        const defs = DATA.TRAFFIC_LIGHT_DEFS || [];
+        const colorMap = {
+          green:  { bg: "#ecfdf3", border: "#16a34a", dot: "#16a34a", text: "#14532d" },
+          yellow: { bg: "#fffbeb", border: "#d97706", dot: "#f59e0b", text: "#78350f" },
+          red:    { bg: "#fef2f2", border: "#dc2626", dot: "#dc2626", text: "#7f1d1d" }
+        };
+        const defTL = visit.trafficLight || "yellow";
+        body.innerHTML = `
+          <div class="alert alert-success py-2 px-3 small mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span><i class="bi bi-check-circle-fill me-1"></i>Checked in at <strong>${esc(school.name)}</strong> (${esc(checkInInfo.distM)}m · ${esc(checkInInfo.time)})</span>
+            <span>CRCC Rated: ${trafficBadge(visit.trafficLight)}</span>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold small" for="bvVerdictSel">Data Validation Verdict (CRCC Survey Accuracy) <span class="text-danger">*</span></label>
+            <select id="bvVerdictSel" class="form-select" required>
+              <option value="Fully Verified / Accurate">Fully Verified / Accurate</option>
+              <option value="Partially Accurate (Minor Variance)">Partially Accurate (Minor Variance)</option>
+              <option value="Discrepancy Found (Needs Revision)">Discrepancy Found (Needs Revision)</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold small">Block Overall Status Classification (Green / Yellow / Red) <span class="text-danger">*</span></label>
+            <div class="row g-2 mb-2">
+              ${defs.map((d) => {
+                const c = colorMap[d.level];
+                const act = defTL === d.level;
+                return `<div class="col-12 col-md-4">
+                  <label class="tl-select-card w-100 h-100 p-2 rounded-2 border" data-bv-tl-card="${d.level}" style="cursor:pointer;border-color:${act ? c.border : "#d5dde8"} !important;border-width:${act ? "2px" : "1px"} !important;background:${act ? c.bg : "#fff"};display:block;">
+                    <div class="d-flex align-items-start gap-2">
+                      <input type="radio" class="form-check-input mt-1 flex-shrink-0" name="bvTrafficLight" value="${d.level}" ${act ? "checked" : ""} required>
+                      <div>
+                        <div class="fw-bold small" style="color:${c.text};"><span style="width:9px;height:9px;border-radius:50%;background:${c.dot};display:inline-block;margin-right:4px;"></span>${esc(d.label)}</div>
+                        <div class="fw-semibold" style="font-size:.7rem;color:${c.text};">${esc(d.shortTitle)}</div>
+                        <div class="text-muted mt-1" style="font-size:.69rem;line-height:1.3;">${esc(d.description)}</div>
+                      </div>
+                    </div>
+                  </label>
+                </div>`;
+              }).join("")}
+            </div>
+            <label class="form-label small mb-1" for="bvTLRemark">Status Remark <span class="text-muted">(optional — reason for marking Green / Yellow / Red)</span></label>
+            <textarea id="bvTLRemark" class="form-control" rows="2" placeholder="Optional remark for the rating..."></textarea>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold small" for="bvFeedbackCrc">Feedback to CRCC (${esc(visit.officerName)}) <span class="text-danger">*</span></label>
+            <textarea id="bvFeedbackCrc" class="form-control" rows="2" required placeholder="Share constructive mentoring feedback or corrections visible to the CRCC..."></textarea>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold small" for="bvOverallFb">Overall Survey / School Feedback <span class="text-danger">*</span></label>
+            <textarea id="bvOverallFb" class="form-control" rows="2" required placeholder="Overall findings from your surprise visit..."></textarea>
+          </div>
+          <div class="form-check border rounded-2 p-2 ps-5 bg-light">
+            <input class="form-check-input" type="checkbox" id="bvCreateAtt">
+            <label class="form-check-label small fw-semibold" for="bvCreateAtt">Also create a Follow-Up Action (ATT) from this Surprise Visit</label>
+            <div id="bvAttBox" class="mt-2 d-none">
+              <input type="text" class="form-control form-control-sm mb-1" id="bvAttIssue" placeholder="Issue description for ATT...">
+              <input type="date" class="form-control form-control-sm" id="bvAttDue" value="${addDays(TODAY, 14)}" style="max-width:200px;">
+            </div>
+          </div>`;
+
+        body.querySelectorAll('input[name="bvTrafficLight"]').forEach((r) => {
+          r.onchange = () => {
+            body.querySelectorAll("[data-bv-tl-card]").forEach((card) => {
+              const lv = card.dataset.bvTlCard;
+              const c = colorMap[lv];
+              const sel = lv === r.value;
+              card.style.borderColor = sel ? c.border : "#d5dde8";
+              card.style.borderWidth = sel ? "2px" : "1px";
+              card.style.background = sel ? c.bg : "#fff";
+            });
+          };
+        });
+        byId("bvCreateAtt").onchange = (e) => byId("bvAttBox").classList.toggle("d-none", !e.target.checked);
+      }
+    };
+
+    btnBack.onclick = () => { step = 1; renderStep(); };
+
+    byId("blockValidationForm").onsubmit = (e) => {
+      e.preventDefault();
+      if (step !== 2 || !checkInInfo) return;
+      const visit = getVisit(selectedVisitId);
+      const school = getSchool(visit.schoolCode);
+      const tlRadio = body.querySelector('input[name="bvTrafficLight"]:checked');
+      const blockTL = tlRadio ? tlRadio.value : "yellow";
+      const bvId = "BV-2627-" + Math.floor(100 + Math.random() * 899);
+      const verdict = byId("bvVerdictSel").value;
+      const tlRem = byId("bvTLRemark").value.trim();
+      const fbCrc = byId("bvFeedbackCrc").value.trim();
+      const overallFb = byId("bvOverallFb").value.trim();
+
+      state.blockValidations.unshift({
+        id: bvId,
+        session: state.selectedYear,
+        crcVisitId: visit.id,
+        schoolCode: school.code,
+        blockId: school.blockId,
+        officerName: state.session.displayName,
+        visitDate: TODAY,
+        checkInTime: checkInInfo.time,
+        checkInLat: checkInInfo.lat,
+        checkInLng: checkInInfo.lng,
+        checkInDistanceM: checkInInfo.distM,
+        crcOfficerName: visit.officerName,
+        crcTrafficLight: visit.trafficLight || "yellow",
+        validationStatus: verdict,
+        trafficLight: blockTL,
+        trafficLightRemark: tlRem,
+        feedbackToCrc: fbCrc,
+        overallFeedback: overallFb,
+        createdAt: nowLabel()
+      });
+
+      if (byId("bvCreateAtt").checked) {
+        const issueTxt = byId("bvAttIssue").value.trim() || overallFb;
+        state.atts.unshift({
+          id: "ATT-2627-" + Math.floor(400 + Math.random() * 599),
+          session: state.selectedYear,
+          visitId: visit.id,
+          schoolCode: school.code,
+          category: "Block Surprise Visit",
+          severity: blockTL === "red" ? "Red" : blockTL === "yellow" ? "Yellow" : "Green",
+          type: "Ground Finding",
+          issue: `[Block Validation ${bvId}] ${issueTxt}`,
+          recommendedAction: fbCrc || "Address findings verified during Block surprise visit.",
+          owner: `School Admin (${school.hoi})`,
+          dueDate: byId("bvAttDue").value || addDays(TODAY, 14),
+          status: "Pending",
+          atrRemarks: "",
+          escalated: blockTL === "red",
+          isMismatch: false
+        });
+      }
+
+      logAudit(`Block validated ${visit.id} (${school.name}) — ${verdict}, ${blockTL.toUpperCase()}`);
+      saveState();
+      modal.hide();
+      showToast(`Surprise visit & validation saved (${bvId}). Feedback is now visible to CRCC.`, "success");
+      renderNav();
+      renderView();
+    };
+
+    renderStep();
+    modal.show();
+  }
+
+  // --------------------------------------------------------------------------
+  // CONSOLIDATED REPORT (Whole Session / Specific Month / Custom Month Range)
+  // --------------------------------------------------------------------------
+  function getSessionMonths(yearId = state.selectedYear) {
+    const yr = DATA.ACADEMIC_YEARS.find((y) => y.id === yearId) || DATA.ACADEMIC_YEARS[0];
+    const out = [];
+    let [y, m] = yr.start.slice(0, 7).split("-").map(Number);
+    const endYM = yr.end.slice(0, 7);
+    while (`${y}-${String(m).padStart(2, "0")}` <= endYM && out.length < 15) {
+      const ym = `${y}-${String(m).padStart(2, "0")}`;
+      out.push({ ym, label: formatMonthLabel(ym) });
+      m++; if (m > 12) { m = 1; y++; }
+    }
+    return out;
+  }
+
+  function buildConsolidatedData(periodMode, singleMonth, fromMonth, toMonth) {
+    const schools = scopedSchools();
+    const visits = scopedVisits().filter((v) => {
+      const vm = String(v.scheduledDate).slice(0, 7);
+      if (periodMode === "month") return vm === singleMonth;
+      if (periodMode === "range") {
+        if (fromMonth && vm < fromMonth) return false;
+        if (toMonth && vm > toMonth) return false;
+        return true;
+      }
+      return true;
+    }).sort((a, b) => String(a.scheduledDate).localeCompare(String(b.scheduledDate)));
+
+    const submitted = visits.filter((v) => v.status === "Submitted");
+
+    // Pick ONLY the latest submitted survey per school inside the selected period;
+    // if Block validated that latest submitted survey, Block's rating & remark get priority!
+    const latestPerSchool = [];
+    const latestMap = new Map();
+    schools.forEach((s) => {
+      const schoolSubs = submitted
+        .filter((v) => v.schoolCode === s.code)
+        .sort((a, b) => String(b.scheduledDate).localeCompare(String(a.scheduledDate)));
+      const latest = schoolSubs[0] || null;
+      if (latest) {
+        const eff = getEffectiveVisitRating(latest);
+        const rec = { school: s, visit: latest, eff, visitsCount: visits.filter((v) => v.schoolCode === s.code).length, submittedCount: schoolSubs.length };
+        latestPerSchool.push(rec);
+        latestMap.set(s.code, rec);
+      } else {
+        latestMap.set(s.code, null);
+      }
+    });
+
+    const green = latestPerSchool.filter((r) => r.eff.level === "green").length;
+    const yellow = latestPerSchool.filter((r) => r.eff.level === "yellow").length;
+    const red = latestPerSchool.filter((r) => r.eff.level === "red").length;
+    const notVisitedCount = schools.length - latestPerSchool.length;
+    const validatedCount = latestPerSchool.filter((r) => r.eff.source === "block").length;
+
+    const visitIds = new Set(visits.map((v) => v.id));
+    const validations = scopedBlockValidations().filter((bv) => {
+      const bm = String(bv.visitDate).slice(0, 7);
+      if (periodMode === "month") return bm === singleMonth;
+      if (periodMode === "range") {
+        if (fromMonth && bm < fromMonth) return false;
+        if (toMonth && bm > toMonth) return false;
+        return true;
+      }
+      return true;
+    });
+
+    const atts = scopedATTs().filter((a) => !a.visitId || visitIds.has(a.visitId) || periodMode === "year");
+
+    const periodLabel = periodMode === "month"
+      ? formatMonthLabel(singleMonth)
+      : periodMode === "range"
+        ? `${formatMonthLabel(fromMonth)} to ${formatMonthLabel(toMonth)}`
+        : `Whole Academic Session (${state.selectedYear})`;
+
+    // Build hierarchy summary rows depending on role (counts based on latest submitted survey per school + Block priority!)
+    const role = state.session?.role || "crc";
+    let groupTitle = "Cluster";
+    let groups = [];
+    if (role === "hq") {
+      groupTitle = "District → Block → Cluster";
+      DATA.CRCS.forEach((c) => {
+        const d = getDistrict(c.districtId)?.name || "";
+        const b = getBlock(c.blockId)?.name || "";
+        groups.push({ label: `${d} / ${b} / ${c.name}`, crcc: c.crcc, schoolCodes: new Set(schools.filter((s) => s.crcCode === c.code).map((s) => s.code)) });
+      });
+    } else if (role === "district") {
+      groupTitle = "Block → Cluster";
+      DATA.CRCS.filter((c) => c.districtId === Number(state.session.districtId)).forEach((c) => {
+        const b = getBlock(c.blockId)?.name || "";
+        groups.push({ label: `${b} / ${c.name}`, crcc: c.crcc, schoolCodes: new Set(schools.filter((s) => s.crcCode === c.code).map((s) => s.code)) });
+      });
+    } else if (role === "block") {
+      groupTitle = "Cluster";
+      DATA.CRCS.filter((c) => c.blockId === Number(state.session.blockId)).forEach((c) => {
+        groups.push({ label: c.name, crcc: c.crcc, schoolCodes: new Set(schools.filter((s) => s.crcCode === c.code).map((s) => s.code)) });
+      });
+    } else {
+      groupTitle = "School Category";
+      ["PS", "JHS", "SS", "SSS"].forEach((cat) => {
+        groups.push({ label: `${cat} Schools`, crcc: state.session.displayName, schoolCodes: new Set(schools.filter((s) => s.category === cat).map((s) => s.code)) });
+      });
+    }
+
+    const hierarchyRows = groups.map((g) => {
+      const gv = visits.filter((v) => g.schoolCodes.has(v.schoolCode));
+      const gLatest = latestPerSchool.filter((r) => g.schoolCodes.has(r.school.code));
+      return {
+        label: g.label,
+        crcc: g.crcc,
+        totalSchools: g.schoolCodes.size,
+        totalVisits: gv.length,
+        schoolsCovered: gLatest.length,
+        notVisited: g.schoolCodes.size - gLatest.length,
+        green: gLatest.filter((r) => r.eff.level === "green").length,
+        yellow: gLatest.filter((r) => r.eff.level === "yellow").length,
+        red: gLatest.filter((r) => r.eff.level === "red").length,
+        validated: gLatest.filter((r) => r.eff.source === "block").length
+      };
+    });
+
+    return { role, schools, visits, submitted, latestPerSchool, latestMap, notVisitedCount, validatedCount, green, yellow, red, validations, atts, periodLabel, groupTitle, hierarchyRows };
+  }
+
+  function openConsolidatedReportModal() {
+    const months = getSessionMonths();
+    const role = state.session?.role || "crc";
+    const scopeTitle = role === "hq" ? "State Consolidated Report" : role === "district" ? `${getDistrict(state.session.districtId)?.name} District Consolidated Report` : role === "block" ? `${getBlock(state.session.blockId)?.name} Block Consolidated Report` : "Cluster Consolidated Report";
+
+    byId("consolidatedReportModalLabel").innerHTML = `<i class="bi bi-file-earmark-bar-graph me-1"></i> ${esc(scopeTitle)}`;
+    byId("consolidatedReportBody").innerHTML = `
+      <div class="text-muted mb-3">Generate a print-ready or downloadable consolidated summary covering <strong>${esc(state.session.scopeLabel)}</strong> for Academic Year <strong>${esc(state.selectedYear)}</strong>.</div>
+      <div class="mb-3">
+        <label class="form-label fw-semibold small d-block">Select Reporting Period</label>
+        <div class="btn-group w-100 flex-wrap" role="group" aria-label="Consolidated report period">
+          <input type="radio" class="btn-check" name="consolMode" id="cmYear" value="year" checked>
+          <label class="btn btn-outline-primary btn-sm" for="cmYear">Whole Academic Session</label>
+          <input type="radio" class="btn-check" name="consolMode" id="cmMonth" value="month">
+          <label class="btn btn-outline-primary btn-sm" for="cmMonth">Specific Month</label>
+          <input type="radio" class="btn-check" name="consolMode" id="cmRange" value="range">
+          <label class="btn btn-outline-primary btn-sm" for="cmRange">Custom Month Range</label>
+        </div>
+      </div>
+      <div id="cmMonthBox" class="row g-2 mb-3 d-none">
+        <div class="col-md-6">
+          <label class="form-label small mb-1" for="cmSingleMonth">Month</label>
+          <select id="cmSingleMonth" class="form-select form-select-sm">${months.map((m) => `<option value="${m.ym}" ${m.ym === state.selectedMonth ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
+        </div>
+      </div>
+      <div id="cmRangeBox" class="row g-2 mb-3 d-none">
+        <div class="col-6">
+          <label class="form-label small mb-1" for="cmFromMonth">From Month</label>
+          <select id="cmFromMonth" class="form-select form-select-sm">${months.map((m, i) => `<option value="${m.ym}" ${i === 0 ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
+        </div>
+        <div class="col-6">
+          <label class="form-label small mb-1" for="cmToMonth">To Month</label>
+          <select id="cmToMonth" class="form-select form-select-sm">${months.map((m) => `<option value="${m.ym}" ${m.ym === state.selectedMonth ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
+        </div>
+      </div>
+      <div id="cmPreviewStats" class="p-3 bg-light border rounded-2"></div>`;
+
+    const getSelection = () => {
+      const mode = document.querySelector('input[name="consolMode"]:checked')?.value || "year";
+      const single = byId("cmSingleMonth").value;
+      const fromM = byId("cmFromMonth").value;
+      const toM = byId("cmToMonth").value;
+      return { mode, single, fromM, toM };
+    };
+
+    const refreshPreview = () => {
+      const { mode, single, fromM, toM } = getSelection();
+      byId("cmMonthBox").classList.toggle("d-none", mode !== "month");
+      byId("cmRangeBox").classList.toggle("d-none", mode !== "range");
+      const d = buildConsolidatedData(mode, single, fromM, toM);
+      byId("cmPreviewStats").innerHTML = `
+        <div class="fw-semibold text-dark mb-2"><i class="bi bi-calendar-range me-1 text-primary"></i>${esc(d.periodLabel)}</div>
+        <div class="row g-2 text-center">
+          <div class="col-4 col-md-2"><div class="p-2 bg-white border rounded-1"><div class="fw-bold fs-5">${d.schools.length}</div><div class="text-muted" style="font-size:.68rem;">Schools</div></div></div>
+          <div class="col-4 col-md-2"><div class="p-2 bg-white border rounded-1"><div class="fw-bold fs-5 text-primary">${d.latestPerSchool.length}</div><div class="text-muted" style="font-size:.68rem;">Covered</div></div></div>
+          <div class="col-4 col-md-2"><div class="p-2 bg-white border rounded-1"><div class="fw-bold fs-5 text-success">${d.green}</div><div class="text-muted" style="font-size:.68rem;">Green</div></div></div>
+          <div class="col-4 col-md-2"><div class="p-2 bg-white border rounded-1"><div class="fw-bold fs-5 text-warning">${d.yellow}</div><div class="text-muted" style="font-size:.68rem;">Yellow</div></div></div>
+          <div class="col-4 col-md-2"><div class="p-2 bg-white border rounded-1"><div class="fw-bold fs-5 text-danger">${d.red}</div><div class="text-muted" style="font-size:.68rem;">Red</div></div></div>
+          <div class="col-4 col-md-2"><div class="p-2 bg-white border rounded-1"><div class="fw-bold fs-5 text-info">${d.validatedCount}</div><div class="text-muted" style="font-size:.68rem;">Block Validated</div></div></div>
+        </div>
+        <div class="text-muted mt-2" style="font-size:.73rem;">Uses each school's <strong>latest submitted survey</strong> in the selected period. Where a Block Officer validated a school (optional random check), the <strong>Block-validated rating &amp; remark take priority</strong>.</div>`;
+    };
+
+    byId("consolidatedReportBody").querySelectorAll("input, select").forEach((el) => { el.onchange = refreshPreview; });
+    refreshPreview();
+
+    const modal = bootstrap.Modal.getOrCreateInstance(byId("consolidatedReportModal"));
+    byId("btnConsolPrint").onclick = () => {
+      const { mode, single, fromM, toM } = getSelection();
+      if (mode === "range" && fromM > toM) { showToast("From Month cannot be after To Month.", "danger"); return; }
+      modal.hide();
+      printConsolidatedReport(buildConsolidatedData(mode, single, fromM, toM), scopeTitle);
+    };
+    byId("btnConsolDownload").onclick = () => {
+      const { mode, single, fromM, toM } = getSelection();
+      if (mode === "range" && fromM > toM) { showToast("From Month cannot be after To Month.", "danger"); return; }
+      exportConsolidatedReport(buildConsolidatedData(mode, single, fromM, toM), scopeTitle);
+    };
+    modal.show();
+  }
+
+  function printConsolidatedReport(d, scopeTitle) {
+    const html = `
+      <div class="pf-page">
+        <div class="pf-title-center">Education Department · Government of Sikkim</div>
+        <div class="pf-subtitle-center">${esc(scopeTitle)}</div>
+        <div class="pf-kv" style="margin-bottom:6pt;font-size:8.5pt;">
+          <div><strong>Scope:</strong> ${esc(state.session.scopeLabel)}</div>
+          <div><strong>Reporting Period:</strong> ${esc(d.periodLabel)}</div>
+          <div><strong>Generated By:</strong> ${esc(state.session.displayName)} (${esc(DATA.ROLE_LABELS[d.role])})</div>
+          <div><strong>Generated On:</strong> ${esc(nowLabel())}</div>
+        </div>
+        <div class="pf-kpi-grid">
+          <div class="pf-kpi-box"><div class="pf-kpi-num">${d.schools.length}</div><div class="pf-kpi-lbl">Total Schools</div></div>
+          <div class="pf-kpi-box"><div class="pf-kpi-num">${d.latestPerSchool.length} / ${d.schools.length}</div><div class="pf-kpi-lbl">Covered Schools</div></div>
+          <div class="pf-kpi-box"><div class="pf-kpi-num">${d.green}</div><div class="pf-kpi-lbl">Green</div></div>
+          <div class="pf-kpi-box"><div class="pf-kpi-num">${d.yellow}</div><div class="pf-kpi-lbl">Yellow</div></div>
+          <div class="pf-kpi-box"><div class="pf-kpi-num">${d.red}</div><div class="pf-kpi-lbl">Red</div></div>
+        </div>
+        <div class="pf-note-muted" style="margin-bottom:6pt;">Status Basis: Each school's latest submitted survey in the selected period. If validated by a Block Officer (optional random check), Block-validated status &amp; remark take priority over CRCC rating.</div>
+
+        <div class="pf-sec-head">1. ${esc(d.groupTitle)}-Wise Consolidated Summary</div>
+        <table class="pf-table pf-table-compact">
+          <thead><tr><th>${esc(d.groupTitle)}</th><th>Officer</th><th>Schools</th><th>Covered</th><th>Not Visited</th><th>Green</th><th>Yellow</th><th>Red</th><th>Block Validated</th></tr></thead>
+          <tbody>
+            ${d.hierarchyRows.map((r) => `<tr>
+              <td><strong>${esc(r.label)}</strong></td><td>${esc(r.crcc)}</td>
+              <td style="text-align:center;">${r.totalSchools}</td><td style="text-align:center;">${r.schoolsCovered}</td>
+              <td style="text-align:center;">${r.notVisited}</td><td style="text-align:center;">${r.green}</td>
+              <td style="text-align:center;">${r.yellow}</td><td style="text-align:center;">${r.red}</td>
+              <td style="text-align:center;">${r.validated}</td>
+            </tr>`).join("")}
+          </tbody>
+        </table>
+
+        <div class="pf-sec-head">2. School-Wise Latest Submitted Survey (${d.latestPerSchool.length} Covered · ${d.notVisitedCount} Not Visited)</div>
+        <table class="pf-table pf-table-compact">
+          <thead><tr><th>School (Cat.)</th><th>Latest Survey Date</th><th>Officer</th><th>Effective Rating</th><th>Source</th><th>CRCC / Block Remarks</th></tr></thead>
+          <tbody>
+            ${d.schools.map((s) => {
+              const rec = d.latestMap.get(s.code);
+              if (!rec) {
+                return `<tr><td><strong>${esc(s.name)}</strong> (${esc(s.category)})</td><td style="text-align:center;">—</td><td>—</td><td>Not Visited</td><td>—</td><td>—</td></tr>`;
+              }
+              const { visit: v, eff } = rec;
+              const bv = eff.validation;
+              return `<tr>
+                <td><strong>${esc(s.name)}</strong> (${esc(s.category)})</td>
+                <td style="white-space:nowrap;">${esc(fmtDate(v.scheduledDate))}</td>
+                <td>${esc(v.officerName)}</td>
+                <td><strong>${eff.level ? esc(eff.level.toUpperCase()) : "—"}</strong>${bv && eff.crcLevel && eff.crcLevel !== eff.level ? `<br><span style="font-size:6.8pt;color:#555;">(CRCC: ${esc(eff.crcLevel.toUpperCase())})</span>` : ""}</td>
+                <td>${eff.source === "block" ? `<strong>Block Validated</strong><br><span style="font-size:6.8pt;">${esc(bv.validationStatus)}</span>` : "CRCC Survey"}</td>
+                <td>${esc(eff.remark || "—")}${bv && bv.feedbackToCrc ? `<br><em>CRCC Feedback: ${esc(bv.feedbackToCrc)}</em>` : ""}</td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+
+        <div class="pf-sec-head">3. Follow-Up Actions Summary (ATT / ATR / ANTR)</div>
+        <div class="pf-line-field">
+          Total: <strong>${d.atts.length}</strong> &nbsp;|&nbsp;
+          Overdue (ANTR): <strong>${d.atts.filter((a) => a.status === "Overdue (ANTR)").length}</strong> &nbsp;|&nbsp;
+          EMMIS Mismatches Open: <strong>${d.atts.filter((a) => a.isMismatch && a.status !== "Closed").length}</strong> &nbsp;|&nbsp;
+          Closed: <strong>${d.atts.filter((a) => a.status === "Closed").length}</strong>
+        </div>
+
+        <div class="pf-sig-row">
+          <div><div class="pf-sig-line">Prepared By (${esc(DATA.ROLE_LABELS[d.role])})</div><div>${esc(state.session.displayName)}</div></div>
+          <div><div class="pf-sig-line">Reviewed By (Block / BRC)</div></div>
+          <div><div class="pf-sig-line">Verified By (CEO / District)</div></div>
+        </div>
+      </div>`;
+    const host = byId("printFormHost");
+    host.innerHTML = html;
+    document.body.classList.add("printing-official-form");
+    const cleanup = () => {
+      document.body.classList.remove("printing-official-form");
+      host.innerHTML = "";
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    setTimeout(() => window.print(), 100);
+  }
+
+  function exportConsolidatedReport(d, scopeTitle) {
+    const safeName = `${scopeTitle}_${d.periodLabel}`.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "");
+    const surveyHeaders = ["Sl.", "District", "Block", "Cluster", "School", "UDISE", "Category", "Latest Survey ID", "Latest Survey Date", "CRCC Officer", "Effective Status (Priority)", "Status Source", "Effective Remark", "CRCC Original Rating", "Block Validated", "Block Verdict", "Block Feedback to CRCC"];
+    const surveyRows = d.schools.map((s, i) => {
+      const rec = d.latestMap.get(s.code);
+      if (!rec) {
+        return [
+          i + 1, getDistrict(s.districtId)?.name || "", getBlock(s.blockId)?.name || "", getCRC(s.crcCode)?.name || "",
+          s.name, s.udise, s.category, "—", "—", "—", "NOT VISITED", "—", "", "—", "No", "—", ""
+        ];
+      }
+      const { visit: v, eff } = rec;
+      const bv = eff.validation;
+      return [
+        i + 1, getDistrict(s.districtId)?.name || "", getBlock(s.blockId)?.name || "", getCRC(s.crcCode)?.name || "",
+        s.name, s.udise, s.category, v.id, fmtDate(v.scheduledDate), v.officerName,
+        eff.level ? eff.level.toUpperCase() : "—",
+        eff.source === "block" ? "Block Validated (Priority)" : "CRCC Survey",
+        eff.remark || "",
+        eff.crcLevel ? eff.crcLevel.toUpperCase() : "—",
+        bv ? "Yes" : "No", bv ? bv.validationStatus : "Not Validated", bv ? bv.feedbackToCrc : ""
+      ];
+    });
+
+    if (surveyRows.length <= CSV_EXPORT_THRESHOLD && window.XLSX && window.XLSX.utils) {
+      const wb = window.XLSX.utils.book_new();
+      const wsSum = window.XLSX.utils.aoa_to_sheet([
+        [scopeTitle],
+        ["Scope", state.session.scopeLabel],
+        ["Period", d.periodLabel],
+        ["Status Rule", "Latest submitted survey per school; Block validation takes priority when present"],
+        ["Generated By", `${state.session.displayName} (${DATA.ROLE_LABELS[d.role]})`],
+        ["Generated On", nowLabel()],
+        [],
+        ["Total Schools", d.schools.length],
+        ["Schools Covered (Latest Submitted)", d.latestPerSchool.length],
+        ["Not Visited", d.notVisitedCount],
+        ["Green", d.green],
+        ["Yellow", d.yellow],
+        ["Red", d.red],
+        ["Block Validated (Optional Random Check)", d.validatedCount],
+        ["Open Actions", d.atts.filter((a) => a.status !== "Closed").length]
+      ]);
+      window.XLSX.utils.book_append_sheet(wb, wsSum, "Summary");
+
+      const wsHier = window.XLSX.utils.aoa_to_sheet([
+        [d.groupTitle, "Officer", "Total Schools", "Covered", "Not Visited", "Green", "Yellow", "Red", "Block Validated"],
+        ...d.hierarchyRows.map((r) => [r.label, r.crcc, r.totalSchools, r.schoolsCovered, r.notVisited, r.green, r.yellow, r.red, r.validated])
+      ]);
+      window.XLSX.utils.book_append_sheet(wb, wsHier, "Hierarchy Summary");
+
+      const wsSurveys = window.XLSX.utils.aoa_to_sheet([surveyHeaders, ...surveyRows]);
+      window.XLSX.utils.book_append_sheet(wb, wsSurveys, "School Status (Latest)");
+
+      const wsAtt = window.XLSX.utils.aoa_to_sheet([
+        ["ATT ID", "School", "Type", "Severity", "Issue", "Owner", "Due Date", "Status", "ATR Remarks"],
+        ...d.atts.map((a) => [a.id, getSchool(a.schoolCode)?.name || a.schoolCode, a.type, a.severity, a.issue, a.owner, fmtDate(a.dueDate), a.status, a.atrRemarks || ""])
+      ]);
+      window.XLSX.utils.book_append_sheet(wb, wsAtt, "Actions");
+
+      window.XLSX.writeFile(wb, `${safeName}.xlsx`);
+      showToast(`Downloaded consolidated Excel report (${safeName}.xlsx).`, "success");
+      return;
+    }
+
+    const csvEsc = (val) => { const s = String(val ?? ""); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const csv = [surveyHeaders, ...surveyRows].map((r) => r.map(csvEsc).join(",")).join("\r\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${safeName}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showToast(`Downloaded consolidated CSV report (${safeName}.csv).`, "success");
   }
 
   function renderConfig(root) {
@@ -2848,8 +4119,11 @@
 
   function openAtrModal(attId) {
     const item = state.atts.find((x) => x.id === attId); state.selectedAtrId = attId;
-    byId("atrModalBody").innerHTML = `<div class="small mb-2 p-2 rounded-3 bg-light border"><strong>${esc(item.id)}</strong> — ${esc(item.issue)}</div>
-      <div class="mb-3"><label for="atrStatusSel" class="form-label small">Status</label><select id="atrStatusSel" class="form-select">${["Pending","In Progress","Overdue (ANTR)","Closed"].map((s) => `<option ${item.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+    const canClose = can("att", "close");
+    const statuses = canClose ? ["Pending", "In Progress", "Overdue (ANTR)", "Closed"] : ["Pending", "In Progress", "Overdue (ANTR)"];
+    byId("atrModalBody").innerHTML = `<div class="small mb-2 p-2 rounded-3 bg-light border"><strong>${esc(item.id)}</strong> — ${esc(item.issue)}${item.isMismatch ? ` <span class="badge text-bg-warning ms-1">EMMIS Mismatch</span>` : ""}</div>
+      <div class="mb-3"><label for="atrStatusSel" class="form-label small">Status</label><select id="atrStatusSel" class="form-select">${statuses.map((s) => `<option ${item.status === s ? "selected" : ""}>${s}</option>`).join("")}</select>
+      ${!canClose ? `<div class="form-text small">School Admins submit Action Taken progress; CRCC / Block / District verify &amp; mark Closed.</div>` : ""}</div>
       <div class="mb-1"><label for="atrRemInput" class="form-label small">Action Taken Remarks</label><textarea id="atrRemInput" class="form-control" rows="3" required>${esc(item.atrRemarks || "")}</textarea></div>`;
     new bootstrap.Modal(byId("atrModal")).show();
   }

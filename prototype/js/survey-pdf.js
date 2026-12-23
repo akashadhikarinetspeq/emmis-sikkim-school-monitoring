@@ -339,7 +339,10 @@
           ...PED_FIELDS.map((p) => p.k), "obsStrength", "obsWeakness", "obsSuggestions"
         ], ["teacherName", "subject"]);
       case 9: {
-        if (visit.status === "Submitted" || (visit.photos || []).length > 0) return "done";
+        const hasPhotos = (visit.photos || []).length > 0;
+        const hasRating = isFilled(a.manualTrafficLight) || isFilled(visit.trafficLight);
+        if (visit.status === "Submitted" || (hasPhotos && hasRating)) return "done";
+        if (hasPhotos || hasRating || isFilled(a.trafficLightRemark)) return "partial";
         return "empty";
       }
       default: return "empty";
@@ -361,6 +364,7 @@
     if (!isFilled(a.teacherName)) errs.push({ text: "Enter Subject Teacher Name (Step 9 · Section A).", stepIdx: 8, obsSub: "A" });
     if (!isFilled(a.subject)) errs.push({ text: "Enter Subject (Step 9 · Section A).", stepIdx: 8, obsSub: "A" });
     if ((visit.photos || []).length === 0) errs.push({ text: "Capture at least 1 geo-tagged site photo (Step 10).", stepIdx: 9 });
+    if (!isFilled(a.manualTrafficLight) && !isFilled(visit.trafficLight)) errs.push({ text: "Mark the school status as Green, Yellow, or Red (Step 10).", stepIdx: 9 });
     return errs;
   }
 
@@ -915,7 +919,8 @@
       }
 
       return `
-        <h2 class="h5 fw-bold mb-2">Classroom Observation Tool</h2>
+        <h2 class="h5 fw-bold mb-1">Classroom Observation Tool</h2>
+        <div class="text-muted mb-2" style="font-size:.74rem;">Sub-sections A–D use the same status colors shown in the legend above (Green = Fully Filled, Purple = Only Required Filled, Amber = Partially Filled, Gray = Not Filled, Blue = Active).</div>
         <div class="obs-subtabs" id="obsSubStrip" role="tablist" aria-label="Classroom Observation sections">
           ${OBS_SUB_META.map((m) => {
             const comp = getObsSubCompletionStatus(m.key, visit);
@@ -954,10 +959,55 @@
         </div></div>`).join("") || `<div class="col-12"><div class="alert alert-light border small text-muted mb-0">No photos added yet. Capture at least one geo-tagged photo before submitting.</div></div>`}</div>
       </div>
 
-      ${showHealth() ? `<div class="p-3 rounded-1 mb-3 border ${tlLive.level === "red" ? "bg-danger bg-opacity-10 border-danger" : tlLive.level === "yellow" ? "bg-warning bg-opacity-10 border-warning" : "bg-success bg-opacity-10 border-success"}">
-        <div class="d-flex justify-content-between align-items-center mb-1"><span class="fw-bold small">Calculated School Status</span>${trafficBadge(tlLive.level)}</div>
-        <ul class="small mb-0 ps-3">${tlLive.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
-      </div>` : ""}
+      ${(() => {
+        const defs = (ctx.data && ctx.data.TRAFFIC_LIGHT_DEFS) || [
+          { level: "green", label: "Green", shortTitle: "Good Practice / No Intervention Required", description: "School is functioning well with no major gaps requiring external intervention." },
+          { level: "yellow", label: "Yellow", shortTitle: "Improvement Required / School-Level Action", description: "Minor gaps or EMMIS data mismatches that the school can resolve." },
+          { level: "red", label: "Red", shortTitle: "Critical Issue / Higher-Level Intervention", description: "Urgent issues requiring Block, District, or State-level intervention." }
+        ];
+        const chosenTL = a.manualTrafficLight || visit.trafficLight || "";
+        const tlRemark = a.trafficLightRemark ?? visit.trafficLightRemark ?? "";
+        const suggested = tlLive?.level || "yellow";
+        const colorMap = {
+          green:  { bg: "#ecfdf3", border: "#16a34a", dot: "#16a34a", text: "#14532d" },
+          yellow: { bg: "#fffbeb", border: "#d97706", dot: "#f59e0b", text: "#78350f" },
+          red:    { bg: "#fef2f2", border: "#dc2626", dot: "#dc2626", text: "#7f1d1d" }
+        };
+        return `
+        <div class="pdf-subcard mb-3">
+          <div class="pdf-subcard-head d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span><i class="bi bi-stoplights me-1"></i>Overall School Status Classification (Green / Yellow / Red) <span class="text-danger">*</span></span>
+            <span class="badge text-bg-light border text-dark fw-normal" style="font-size:.71rem;">System suggests: <strong class="text-capitalize">${esc(suggested)}</strong></span>
+          </div>
+          <div class="pdf-subcard-body">
+            ${(tlLive?.reasons || []).length ? `<div class="small text-muted mb-2"><strong>Auto-check notes:</strong> ${tlLive.reasons.map((r) => esc(r)).join(" · ")}</div>` : ""}
+            <div class="row g-2 mb-3">
+              ${defs.map((d) => {
+                const c = colorMap[d.level] || colorMap.yellow;
+                const active = chosenTL === d.level;
+                return `<div class="col-12 col-md-4">
+                  <label class="tl-select-card w-100 h-100 p-2 p-md-3 rounded-2 border ${active ? "is-selected" : ""}" style="cursor:${dis ? "default" : "pointer"};border-color:${active ? c.border : "#d5dde8"} !important;border-width:${active ? "2px" : "1px"} !important;background:${active ? c.bg : "#fff"};display:block;">
+                    <div class="d-flex align-items-start gap-2">
+                      <input type="radio" class="form-check-input mt-1 flex-shrink-0" name="manualTrafficLight" value="${d.level}" data-field="manualTrafficLight" data-live-refresh="1" ${active ? "checked" : ""} ${dis}>
+                      <div>
+                        <div class="fw-bold small d-flex align-items-center gap-1" style="color:${c.text};">
+                          <span style="width:10px;height:10px;border-radius:50%;background:${c.dot};display:inline-block;"></span>
+                          ${esc(d.label)} — ${esc(d.shortTitle)}
+                        </div>
+                        <div class="text-muted mt-1" style="font-size:.74rem;line-height:1.38;">${esc(d.description)}</div>
+                      </div>
+                    </div>
+                  </label>
+                </div>`;
+              }).join("")}
+            </div>
+            <div>
+              <label class="form-label small fw-semibold mb-1" for="tlRemarkInput">Status Remark <span class="text-muted fw-normal">(optional — reason for marking Green / Yellow / Red)</span></label>
+              <textarea id="tlRemarkInput" class="form-control auto-grow" rows="2" data-field="trafficLightRemark" ${dis} placeholder="Add brief supporting observation or reason (optional)...">${esc(tlRemark)}</textarea>
+            </div>
+          </div>
+        </div>`;
+      })()}
 
       <div class="p-3 rounded-1 bg-light border mb-3">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
@@ -978,7 +1028,7 @@
   }
 
   // Official Print / Web Preview HTML (cleanly reflects ALL fixes & exact PDF wording!)
-  function renderOfficialPrintHtml({ visit, school, mode, data, fmtDate, getDistrict, getBlock, getCRC }) {
+  function renderOfficialPrintHtml({ visit, school, mode, data, fmtDate, getDistrict, getBlock, getCRC, blockValidation }) {
     const filled = mode === "filled";
     const a = filled ? (visit.answers || {}) : {};
     const dist = getDistrict(school.districtId)?.name || "";
@@ -1242,7 +1292,35 @@
         </table>
 
         <div class="pf-sec-head">Suggestions and Feedback by the BRC / CRC:</div>
-        <div class="pf-box-text" style="min-height:68pt;">${filled ? esc(a.hoiRemarks || "") : ""}</div>
+        <div class="pf-box-text" style="min-height:54pt;">${filled ? esc(a.hoiRemarks || "") : ""}</div>
+
+        ${(() => {
+          const tl = filled ? (a.manualTrafficLight || visit.trafficLight || "") : "";
+          const tlRem = filled ? (a.trafficLightRemark ?? visit.trafficLightRemark ?? "") : "";
+          const defs = (data && data.TRAFFIC_LIGHT_DEFS) || [];
+          return `
+          <div class="pf-sec-head">Overall School Status Classification (Traffic-Light Mechanism):</div>
+          <table class="pf-table pf-table-compact">
+            <tbody>
+              <tr>
+                ${defs.map((d) => `<td style="width:33.3%;"><strong>${filled && tl === d.level ? "&#9745;" : "&#9744;"} ${esc(d.label)}</strong> — ${esc(d.shortTitle)}<div style="font-size:7pt;color:#444;margin-top:2pt;">${esc(d.description)}</div></td>`).join("")}
+              </tr>
+              <tr><td colspan="3"><strong>Status Remark (optional):</strong> ${filled ? esc(tlRem) : ""}</td></tr>
+            </tbody>
+          </table>`;
+        })()}
+
+        ${filled && blockValidation ? `
+        <div class="pf-sec-head">Block Officer Surprise Visit &amp; Validation Feedback (Separate Record):</div>
+        <table class="pf-table pf-table-compact">
+          <tbody>
+            <tr><th style="width:28%;">Block Officer &amp; Date</th><td>${esc(blockValidation.officerName)} · ${esc(fmtDate(blockValidation.visitDate))} (GPS ${esc(blockValidation.checkInDistanceM)}m)</td></tr>
+            <tr><th>Validation Verdict</th><td><strong>${esc(blockValidation.validationStatus)}</strong> · Block Rating: <strong style="text-transform:uppercase;">${esc(blockValidation.trafficLight)}</strong></td></tr>
+            <tr><th>Block Status Remark</th><td>${esc(blockValidation.trafficLightRemark || "—")}</td></tr>
+            <tr><th>Feedback to CRCC</th><td>${esc(blockValidation.feedbackToCrc || "—")}</td></tr>
+            <tr><th>Overall Survey Feedback</th><td>${esc(blockValidation.overallFeedback || "—")}</td></tr>
+          </tbody>
+        </table>` : ""}
 
         <div class="pf-line-field">Date: <span class="pf-val">${esc(fmtDate(visit.scheduledDate))}</span></div>
         <div class="pf-sig-row-2">
