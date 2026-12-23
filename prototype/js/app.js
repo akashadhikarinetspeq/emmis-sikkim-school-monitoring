@@ -11,7 +11,7 @@
   const STORAGE_KEY = "emmis_smm_prototype_v12";
   const URL_PARAMS = new URLSearchParams(window.location.search);
   const IS_EMBEDDED = URL_PARAMS.get("embedded") === "1";
-  const EMBEDDED_URL = "index.html?embedded=1&v=20261223r";
+  const EMBEDDED_URL = "index.html?embedded=1&v=20261223s";
   const TODAY = DATA.TODAY_STR || "2026-12-22"; // Simulated "today" matching seed visits
 
   const DEVICE_DIMS = {
@@ -110,6 +110,13 @@
         if (parsed.permissions?.school?.att && !parsed.permissions.school.att.includes("close")) {
           parsed.permissions.school.att.push("close");
         }
+        ["hq", "district", "block", "crc", "school"].forEach((rk) => {
+          const list = parsed.permissions?.[rk]?.att;
+          if (Array.isArray(list)) {
+            if (!list.includes("create")) list.push("create");
+            if (!list.includes("updateATR")) list.push("updateATR");
+          }
+        });
         if (!parsed.crcReportFilter) {
           parsed.crcReportFilter = { search: "", period: "year", fromDate: "", toDate: "", status: "all", category: "all", checkIn: "all", page: 1, pageSize: 5 };
         }

@@ -747,11 +747,11 @@ window.EMMIS_DATA = (function () {
   ];
 
   const INITIAL_PERMISSIONS = {
-    hq:       { dashboard: ["view","export"], schools: ["view","edit"], schedule: [], visits: ["view"], att: ["view","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
-    district: { dashboard: ["view","export"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
-    block:    { dashboard: ["view","export"], schools: ["view"], schedule: [], visits: ["view","validate"], att: ["view","create","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
+    hq:       { dashboard: ["view","export"], schools: ["view","edit"], schedule: [], visits: ["view"], att: ["view","create","updateATR","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
+    district: { dashboard: ["view","export"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","create","updateATR","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
+    block:    { dashboard: ["view","export"], schools: ["view"], schedule: [], visits: ["view","validate"], att: ["view","create","updateATR","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
     crc:      { dashboard: ["view"], schools: ["view"], schedule: ["view","create","edit"], visits: ["view","create","edit"], att: ["view","create","updateATR","close","escalate"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
-    school:   { dashboard: ["view"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","updateATR","close"], reports: ["view"], config: [], formBuilder: [], permissions: [] }
+    school:   { dashboard: ["view"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","create","updateATR","close"], reports: ["view"], config: [], formBuilder: [], permissions: [] }
   };
 
   const CLUSTER_WORKLOAD = [
