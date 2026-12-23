@@ -11,7 +11,7 @@
   const STORAGE_KEY = "emmis_smm_prototype_v9";
   const URL_PARAMS = new URLSearchParams(window.location.search);
   const IS_EMBEDDED = URL_PARAMS.get("embedded") === "1";
-  const EMBEDDED_URL = "index.html?embedded=1&v=20261223c";
+  const EMBEDDED_URL = "index.html?embedded=1&v=20261223d";
   const TODAY = DATA.TODAY_STR || "2026-12-22"; // Simulated "today" matching seed visits
 
   const DEVICE_DIMS = {
@@ -1685,7 +1685,7 @@
             ${!readOnly ? `<button type="button" class="btn btn-sm btn-outline-success" id="btnOpenCamFromWizard"><i class="bi bi-plus-lg me-1"></i><i class="bi bi-camera me-1"></i> Photo</button>` : ""}
             ${!isLastStep
               ? `<button type="button" class="btn btn-sm btn-primary" id="btnNextStep">${nextLabel} <i class="bi bi-arrow-right ms-1"></i></button>`
-              : (!readOnly ? `<button type="button" class="btn btn-sm btn-success" id="btnSubmitSurvey"><i class="bi bi-send-check me-1"></i> Submit Report</button>` : "")}
+              : (!readOnly ? `<button type="button" class="btn btn-sm btn-success" id="btnSubmitSurvey"><i class="bi bi-send-check me-1"></i> Preview &amp; Submit</button>` : "")}
           </div>
         </div>
       </div>`}`;
