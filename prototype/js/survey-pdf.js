@@ -503,8 +503,37 @@
           </div>
         </div>
         ${showGateOnly ? "" : `
-        <h3 class="h6 fw-bold mb-2">Previous Open Actions (${previousOpenATTs.length})</h3>
-        ${previousOpenATTs.length ? `<ul class="list-group">${previousOpenATTs.map((x) => `<li class="list-group-item d-flex flex-wrap justify-content-between gap-2 small"><div><span class="badge ${x.isMismatch ? "text-bg-warning" : "text-bg-danger"} me-1">${esc(x.session)}</span>${esc(x.issue)}</div><span class="text-muted">Due: ${esc(fmtDate(x.dueDate))}</span></li>`).join("")}</ul>` : `<div class="small text-success">No pending actions.</div>`}`}`;
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <h3 class="h6 fw-bold mb-0"><i class="bi bi-list-check text-primary me-1"></i>Follow-Up Verification — School Actions Due Till Today (${previousOpenATTs.length})</h3>
+          <span class="text-muted" style="font-size:.72rem;">Verified-closed items are hidden on future visits unless re-opened.</span>
+        </div>
+        ${previousOpenATTs.length ? `<div class="d-flex flex-column gap-2">
+          ${previousOpenATTs.map((x) => {
+            const isClosed = x.status === "Closed";
+            const isVerified = !!x.crcVerified;
+            const statusCls = isClosed ? "text-bg-success" : x.status === "Overdue (ANTR)" ? "text-bg-danger" : x.status === "In Progress" ? "text-bg-info text-white" : "text-bg-warning text-dark";
+            return `<div class="p-2 p-md-3 rounded-2 border ${isVerified ? "bg-success bg-opacity-10 border-success" : isClosed ? "bg-warning bg-opacity-10 border-warning" : "bg-white"}">
+              <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                <div class="min-w-0 flex-grow-1">
+                  <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <span class="badge ${statusCls}" style="font-size:.66rem;">${esc(x.status)}</span>
+                    ${x.isMismatch ? `<span class="badge text-bg-warning text-dark" style="font-size:.65rem;">EMMIS Mismatch</span>` : ""}
+                    ${isVerified ? `<span class="badge text-bg-success" style="font-size:.65rem;"><i class="bi bi-patch-check-fill me-1"></i>Verified Done (${esc(fmtDate(x.crcVerifiedDate || ""))})</span>` : ""}
+                    <span class="text-muted small" style="font-size:.72rem;">${esc(x.id)} · Due: ${esc(fmtDate(x.dueDate))}</span>
+                  </div>
+                  <div class="small fw-semibold text-dark">${esc(x.issue)}</div>
+                  ${x.atrRemarks ? `<div class="text-success small mt-1" style="font-size:.74rem;"><strong>School ATR:</strong> ${esc(x.atrRemarks)}</div>` : ""}
+                  ${x.reopenRemark ? `<div class="text-danger small mt-1" style="font-size:.74rem;"><strong>Re-opened Remark:</strong> ${esc(x.reopenRemark)}</div>` : ""}
+                  ${x.atrProofDataUrl ? `<div class="mt-2 d-flex align-items-center gap-2"><img src="${x.atrProofDataUrl}" alt="ATR proof" style="width:52px;height:38px;object-fit:cover;border-radius:3px;border:1px solid #cbd5e1;"><span class="small text-muted">${esc(x.atrProofName || "Proof attached")}</span></div>` : (x.atrProofName ? `<div class="mt-1 small text-primary"><i class="bi bi-paperclip me-1"></i>${esc(x.atrProofName)}</div>` : "")}
+                </div>
+                ${!readOnly ? `<div class="d-flex flex-wrap gap-1 flex-shrink-0">
+                  <button type="button" class="btn btn-sm ${isVerified ? "btn-success" : "btn-outline-success"}" style="min-block-size:30px;font-size:.73rem;" data-act-verify="${esc(x.id)}" ${isVerified ? "disabled" : ""}><i class="bi bi-check2-circle me-1"></i>${isVerified ? "Verified" : "Verify Done"}</button>
+                  <button type="button" class="btn btn-sm btn-outline-danger" style="min-block-size:30px;font-size:.73rem;" data-act-reopen="${esc(x.id)}"><i class="bi bi-arrow-counterclockwise me-1"></i>${isClosed ? "Re-open" : "Keep Open / Remark"}</button>
+                </div>` : ""}
+              </div>
+            </div>`;
+          }).join("")}
+        </div>` : `<div class="alert alert-light border small text-success mb-0"><i class="bi bi-check-circle-fill me-1"></i>No pending or unverified closed actions due on or before today.</div>`}`}`;
     }
 
     // STEP 2: Man-Power Status (i, ii, iii) & Teacher-Guardian System (no Yes/No dropdown!)

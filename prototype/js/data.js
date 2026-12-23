@@ -556,7 +556,7 @@ window.EMMIS_DATA = (function () {
       category: "Safety & Infrastructure", severity: "Red", type: "Ground Finding",
       issue: "Safe drinking water pipeline damaged; temporary arrangement in place.",
       recommendedAction: "Restore water pipeline immediately and submit confirmation.",
-      owner: "School Admin (Smt. S. Pradhan)", dueDate: "2026-12-20",
+      ownerRole: "school", owner: "School (Smt. S. Pradhan)", dueDate: "2026-12-20",
       status: "Overdue (ANTR)", atrRemarks: "", escalated: true, isMismatch: false
     },
     {
@@ -564,7 +564,7 @@ window.EMMIS_DATA = (function () {
       category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert",
       issue: "Fire extinguishers: EMMIS shows 6 owned, ground visit verified 4 functional (2 expired).",
       recommendedAction: "Refill/replace 2 expired extinguishers and verify inventory.",
-      owner: "School Admin (Smt. S. Pradhan)", dueDate: "2026-12-30",
+      ownerRole: "school", owner: "School (Smt. S. Pradhan)", dueDate: "2026-12-30",
       status: "Pending", atrRemarks: "Quotation requested from vendor.", escalated: false, isMismatch: true,
       mismatchField: "Fire Extinguishers", emmisVal: 6, groundVal: 4
     },
@@ -573,33 +573,58 @@ window.EMMIS_DATA = (function () {
       category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert",
       issue: "Teaching staff count mismatch: EMMIS shows 12, ground reality is 10.",
       recommendedAction: "Update 2 transferred teachers' records in EMMIS.",
-      owner: "School Operator / Block Office", dueDate: "2026-12-28",
+      ownerRole: "school", owner: "School (Smt. S. Pradhan)", dueDate: "2026-12-22",
       status: "Pending", atrRemarks: "", escalated: false, isMismatch: true,
       mismatchField: "Teaching Staff", emmisVal: 12, groundVal: 10
+    },
+    {
+      id: "ATT-2627-009", session: "2026-27", visitId: "VIS-2627-0101", schoolCode: "ES23A0001116",
+      category: "Mandatory Wall Displays", severity: "Yellow", type: "Ground Finding",
+      issue: "Emergency contact numbers & Mano-Darpan helpline board faded.",
+      recommendedAction: "Repaint/replace wall display board and close with photo proof.",
+      ownerRole: "school", owner: "School (Smt. S. Pradhan)", dueDate: "2026-12-19",
+      status: "Closed", atrRemarks: "Repainted emergency contact board at main corridor.", escalated: false, isMismatch: false,
+      crcVerified: false, blockVerified: false
     },
     {
       id: "ATT-2627-004", session: "2026-27", visitId: "VIS-2627-0102", schoolCode: "ES23A0001114",
       category: "Pedagogy / CPD", severity: "Green", type: "Mentoring Follow-Up",
       issue: "Share Physics lab demonstration video with cluster peer teachers.",
       recommendedAction: "Present during next cluster meeting.",
-      owner: "CRCC (Smt. T. Wangchuk)", dueDate: "2027-01-15",
+      ownerRole: "crc", owner: "Cluster (CRCC)", dueDate: "2027-01-15",
       status: "Closed", atrRemarks: "Shared during cluster review meeting.", escalated: false, isMismatch: false
+    },
+    {
+      id: "ATT-2627-007", session: "2026-27", visitId: "VIS-2627-0114", schoolCode: "ES23A0001120",
+      category: "Block Surprise Visit", severity: "Red", type: "Ground Finding",
+      issue: "Re-verify fire extinguisher expiry dates & water purifier repair during next cluster visit.",
+      recommendedAction: "Confirm refill invoices & upload geo-tagged photo of operational purifier.",
+      ownerRole: "crc", owner: "Cluster (CRCC)", dueDate: "2026-12-29",
+      status: "Pending", atrRemarks: "", escalated: false, isMismatch: false
     },
     {
       id: "ATT-2627-005", session: "2026-27", visitId: "VIS-2627-0105", schoolCode: "ES21A0000060",
       category: "Safety & Infrastructure", severity: "Red", type: "Ground Finding",
       issue: "Drinking water supply disrupted.",
-      recommendedAction: "Coordinate repair with Block Engineer.",
-      owner: "School Admin (Smt. B. Rai)", dueDate: "2026-12-18",
+      recommendedAction: "Coordinate repair with District Office & Engineering Wing.",
+      ownerRole: "district", owner: "District (Gyalshing)", dueDate: "2026-12-18",
       status: "Overdue (ANTR)", atrRemarks: "", escalated: true, isMismatch: false
+    },
+    {
+      id: "ATT-2627-008", session: "2026-27", visitId: "VIS-2627-0114", schoolCode: "ES23A0001120",
+      category: "Safety & Infrastructure", severity: "Red", type: "Ground Finding",
+      issue: "Sanction emergency maintenance fund for Gangtok water filtration replacement.",
+      recommendedAction: "Review estimate submitted by Block Officer and release grant.",
+      ownerRole: "district", owner: "District (Gangtok)", dueDate: "2026-12-30",
+      status: "Pending", atrRemarks: "", escalated: true, isMismatch: false
     },
     {
       id: "ATT-2627-006", session: "2026-27", visitId: "VIS-2627-0108", schoolCode: "ES23A0000501",
       category: "Safety & Infrastructure", severity: "Red", type: "Ground Finding",
       issue: "Overhead water tank leak affecting mid-day meal & toilets.",
-      recommendedAction: "Repair overhead tank under maintenance grant.",
-      owner: "School Admin (Smt. A. Sharma)", dueDate: "2026-12-26",
-      status: "In Progress", atrRemarks: "Sealant applied; testing in progress.", escalated: true, isMismatch: false
+      recommendedAction: "Approve state-level Samagra Shiksha repair allocation.",
+      ownerRole: "hq", owner: "Department / HQ", dueDate: "2026-12-26",
+      status: "In Progress", atrRemarks: "Sealant applied; state review scheduled.", escalated: true, isMismatch: false
     },
 
     // 2025-26
@@ -608,7 +633,7 @@ window.EMMIS_DATA = (function () {
       category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert",
       issue: "CWSN student count differed from EMMIS record.",
       recommendedAction: "Verify certificates and update student records.",
-      owner: "School Operator", dueDate: "2025-12-20",
+      ownerRole: "school", owner: "School (Smt. S. Pradhan)", dueDate: "2025-12-20",
       status: "Closed", atrRemarks: "Updated in EMMIS on 18 Dec 2025.", escalated: false, isMismatch: true,
       mismatchField: "CWSN Students", emmisVal: 5, groundVal: 7
     },
@@ -617,7 +642,7 @@ window.EMMIS_DATA = (function () {
       category: "Safety & Infrastructure", severity: "Yellow", type: "Ground Finding",
       issue: "2 fire extinguishers required refilling before annual review.",
       recommendedAction: "Refill extinguishers via Samagra Shiksha grant.",
-      owner: "School Admin (Smt. B. Rai)", dueDate: "2026-02-15",
+      ownerRole: "school", owner: "School (Smt. B. Rai)", dueDate: "2026-02-15",
       status: "Closed", atrRemarks: "Refilled on 10 Feb 2026.", escalated: false, isMismatch: false
     },
 
@@ -626,8 +651,8 @@ window.EMMIS_DATA = (function () {
       id: "ATT-2425-001", session: "2024-25", visitId: "VIS-2425-002", schoolCode: "ES23A0001116",
       category: "Safety & Infrastructure", severity: "Red", type: "Ground Finding",
       issue: "Water filtration unit required installation.",
-      recommendedAction: "Install RO unit from Block fund.",
-      owner: "District Office & School Admin", dueDate: "2025-01-31",
+      recommendedAction: "Install RO unit from District fund.",
+      ownerRole: "district", owner: "District (Gangtok)", dueDate: "2025-01-31",
       status: "Closed", atrRemarks: "Installed and operational in Jan 2025.", escalated: true, isMismatch: false
     },
     {
@@ -635,7 +660,7 @@ window.EMMIS_DATA = (function () {
       category: "Safety & Infrastructure", severity: "Red", type: "Ground Finding",
       issue: "Girls' toilet door locks damaged.",
       recommendedAction: "Repair immediately using school maintenance grant.",
-      owner: "School Admin (Smt. A. Sharma)", dueDate: "2025-01-15",
+      ownerRole: "school", owner: "School (Smt. A. Sharma)", dueDate: "2025-01-15",
       status: "Closed", atrRemarks: "Repaired in Feb 2025.", escalated: true, isMismatch: false
     }
   ];
@@ -654,6 +679,15 @@ window.EMMIS_DATA = (function () {
     crc: "CRCC",
     school: "School Admin / Operator"
   };
+
+  // Standardized Responsible Roles for Action Tracking (ATT / ATR / ANTR)
+  const RESPONSIBLE_ROLES = [
+    { key: "school", label: "School (HoI / Operator)" },
+    { key: "crc", label: "Cluster (CRCC)" },
+    { key: "block", label: "Block Office" },
+    { key: "district", label: "District (CEO Office)" },
+    { key: "hq", label: "Department / HQ" }
+  ];
 
   const PERMISSION_MODULES = [
     { key: "dashboard", label: "Dashboard" },
@@ -717,7 +751,7 @@ window.EMMIS_DATA = (function () {
     district: { dashboard: ["view","export"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
     block:    { dashboard: ["view","export"], schools: ["view"], schedule: [], visits: ["view","validate"], att: ["view","create","escalate","close"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
     crc:      { dashboard: ["view"], schools: ["view"], schedule: ["view","create","edit"], visits: ["view","create","edit"], att: ["view","create","updateATR","close","escalate"], reports: ["view","export"], config: [], formBuilder: [], permissions: [] },
-    school:   { dashboard: ["view"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","updateATR"], reports: ["view"], config: [], formBuilder: [], permissions: [] }
+    school:   { dashboard: ["view"], schools: ["view"], schedule: [], visits: ["view"], att: ["view","updateATR","close"], reports: ["view"], config: [], formBuilder: [], permissions: [] }
   };
 
   const CLUSTER_WORKLOAD = [
@@ -749,6 +783,7 @@ window.EMMIS_DATA = (function () {
     TRAFFIC_LIGHT_DEFS,
     INITIAL_DYNAMIC_FIELDS,
     ROLE_LABELS,
+    RESPONSIBLE_ROLES,
     PERMISSION_MODULES,
     INITIAL_PERMISSIONS,
     CLUSTER_WORKLOAD

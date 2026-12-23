@@ -8,10 +8,10 @@
   "use strict";
 
   const DATA = window.EMMIS_DATA;
-  const STORAGE_KEY = "emmis_smm_prototype_v10";
+  const STORAGE_KEY = "emmis_smm_prototype_v12";
   const URL_PARAMS = new URLSearchParams(window.location.search);
   const IS_EMBEDDED = URL_PARAMS.get("embedded") === "1";
-  const EMBEDDED_URL = "index.html?embedded=1&v=20261223n";
+  const EMBEDDED_URL = "index.html?embedded=1&v=20261223q";
   const TODAY = DATA.TODAY_STR || "2026-12-22"; // Simulated "today" matching seed visits
 
   const DEVICE_DIMS = {
@@ -68,7 +68,7 @@
       selectedAtrId: null,
       schoolFilter: { mgmt: "all", category: "all", search: "", traffic: "all" },
       visitFilter: { status: "all", search: "", scope: "month" },
-      attFilter: { status: "all", type: "all" },
+      attFilter: { status: "all", type: "all", ownerRole: "all" },
       crcReportFilter: { search: "", period: "year", fromDate: "", toDate: "", status: "all", category: "all", checkIn: "all", page: 1, pageSize: 5 }
     };
   }
@@ -106,6 +106,9 @@
           parsed.permissions.hq.config = [];
           parsed.permissions.hq.formBuilder = [];
           parsed.permissions.hq.permissions = [];
+        }
+        if (parsed.permissions?.school?.att && !parsed.permissions.school.att.includes("close")) {
+          parsed.permissions.school.att.push("close");
         }
         if (!parsed.crcReportFilter) {
           parsed.crcReportFilter = { search: "", period: "year", fromDate: "", toDate: "", status: "all", category: "all", checkIn: "all", page: 1, pageSize: 5 };
@@ -341,6 +344,117 @@
         </div>
       </div>
     </div>`;
+  }
+
+  // Responsible Role helpers for ATT/ATR tasks & Dashboard Notifications
+  function inferOwnerRole(att) {
+    if (att?.ownerRole) return att.ownerRole;
+    const o = String(att?.owner || "").toLowerCase();
+    if (o.includes("hq") || o.includes("department") || o.includes("state")) return "hq";
+    if (o.includes("district") || o.includes("ceo")) return "district";
+    if (o.includes("block") || o.includes("bac")) return "block";
+    if (o.includes("crc") || o.includes("cluster")) return "crc";
+    return "school";
+  }
+
+  function ownerRoleLabel(roleKey) {
+    const found = (DATA.RESPONSIBLE_ROLES || []).find((r) => r.key === roleKey);
+    return found ? found.label : (roleKey || "School");
+  }
+
+  function ownerRoleBadge(roleKey) {
+    const map = {
+      school:   { cls: "text-bg-primary", icon: "bi-building", lbl: "School" },
+      crc:      { cls: "text-bg-success", icon: "bi-diagram-3", lbl: "Cluster" },
+      block:    { cls: "text-bg-info text-white", icon: "bi-briefcase", lbl: "Block" },
+      district: { cls: "text-bg-warning text-dark", icon: "bi-geo-alt", lbl: "District" },
+      hq:       { cls: "text-bg-dark", icon: "bi-bank", lbl: "HQ / Dept" }
+    };
+    const m = map[roleKey] || map.school;
+    return `<span class="badge ${m.cls}" style="font-size:.66rem;"><i class="bi ${m.icon} me-1"></i>${m.lbl}</span>`;
+  }
+
+  function formatOwnerLabelForRole(roleKey, school) {
+    if (roleKey === "school") return school ? `School (${school.hoi})` : "School (HoI / Operator)";
+    if (roleKey === "crc") {
+      const c = school ? getCRC(school.crcCode) : null;
+      return c ? `Cluster (${c.crcc})` : "Cluster (CRCC)";
+    }
+    if (roleKey === "block") {
+      const b = school ? getBlock(school.blockId) : null;
+      return b ? `Block (${b.name})` : "Block Office";
+    }
+    if (roleKey === "district") {
+      const d = school ? getDistrict(school.districtId) : null;
+      return d ? `District (${d.name})` : "District (CEO Office)";
+    }
+    return "Department / HQ";
+  }
+
+  function renderRoleTasksNotificationHtml() {
+    const role = state.session?.role;
+    if (!role) return "";
+    const myTasks = scopedATTs()
+      .filter((a) => a.status !== "Closed" && inferOwnerRole(a) === role)
+      .sort((a, b) => {
+        const ao = a.status === "Overdue (ANTR)" ? 0 : 1;
+        const bo = b.status === "Overdue (ANTR)" ? 0 : 1;
+        if (ao !== bo) return ao - bo;
+        return String(a.dueDate).localeCompare(String(b.dueDate));
+      });
+    const overdueCnt = myTasks.filter((a) => a.status === "Overdue (ANTR)").length;
+    const soonLimit = addDays(TODAY, 7);
+    const dueSoonCnt = myTasks.filter((a) => a.status !== "Overdue (ANTR)" && a.dueDate && a.dueDate >= TODAY && a.dueDate <= soonLimit).length;
+    const roleTitle = ownerRoleLabel(role);
+
+    if (!myTasks.length) {
+      return `<div class="emmis-card p-2 px-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2 border-start border-4 border-success">
+        <div class="small text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Tasks to Look Into (${esc(roleTitle)}): No pending actions assigned to your role.</div>
+        <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" data-go="att" style="min-block-size:24px;font-size:.76rem;">View Action Tracking →</button>
+      </div>`;
+    }
+
+    const shown = myTasks.slice(0, 4);
+    const extra = myTasks.length - shown.length;
+    return `<details class="hier-node mb-3 border-start border-4 ${overdueCnt ? "border-danger" : "border-warning"}" id="dashTasksCollapse">
+      <summary style="background:${overdueCnt ? "#fef5f5" : "#fffcf0"};">
+        <div class="d-flex flex-wrap align-items-center gap-2 min-w-0">
+          <span class="hier-caret"><i class="bi bi-chevron-right"></i></span>
+          <span class="fw-bold small text-dark"><i class="bi bi-bell-fill ${overdueCnt ? "text-danger" : "text-warning"} me-1"></i>Tasks to Look Into — ${esc(roleTitle)}</span>
+          <span class="badge ${overdueCnt ? "text-bg-danger" : "text-bg-warning text-dark"} rounded-pill">${myTasks.length} pending</span>
+          ${overdueCnt ? `<span class="badge text-bg-danger">${overdueCnt} overdue</span>` : ""}
+          ${dueSoonCnt ? `<span class="badge text-bg-warning text-dark">${dueSoonCnt} due soon</span>` : ""}
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <span class="text-muted d-none d-sm-inline" style="font-size:.72rem;">Click to expand</span>
+          <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" style="min-block-size:26px;font-size:.73rem;" id="btnDashMyTasks">View All${extra > 0 ? ` (${myTasks.length})` : ""} →</button>
+        </div>
+      </summary>
+      <div class="p-3 bg-white">
+        <div class="row g-2">
+          ${shown.map((a) => {
+            const sc = getSchool(a.schoolCode);
+            return `<div class="col-md-6 col-xl-3">
+              <div class="border rounded-2 p-2 bg-light h-100 d-flex flex-column justify-content-between gap-2">
+                <div>
+                  <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
+                    <span class="badge ${a.status === "Overdue (ANTR)" ? "text-bg-danger" : a.status === "In Progress" ? "text-bg-info text-white" : "text-bg-warning text-dark"}" style="font-size:.65rem;">${esc(a.status)}</span>
+                    <span class="text-muted" style="font-size:.68rem;">Due: ${esc(fmtDate(a.dueDate))}</span>
+                  </div>
+                  <div class="fw-semibold small text-dark">${esc(sc?.name || a.schoolCode)}</div>
+                  <div class="text-muted mt-1" style="font-size:.73rem;line-height:1.35;">${esc(a.issue.length > 78 ? a.issue.slice(0, 78) + "…" : a.issue)}</div>
+                </div>
+                <div class="d-flex gap-1">
+                  ${!isArchiveYear() && (can("att", "updateATR") || can("att", "close")) ? `<button type="button" class="btn btn-sm btn-outline-primary flex-grow-1" style="min-block-size:28px;font-size:.73rem;" data-dash-atr="${esc(a.id)}">${can("att", "close") ? "Update / Close" : "Update ATR"}</button>` : ""}
+                  ${a.visitId ? `<button type="button" class="btn btn-sm btn-outline-secondary" style="min-block-size:28px;font-size:.73rem;" data-open-visit="${esc(a.visitId)}" title="View linked visit"><i class="bi bi-eye"></i></button>` : ""}
+                </div>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>
+        ${extra > 0 ? `<div class="text-end mt-2"><button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" id="btnDashMyTasksMore" style="min-block-size:24px;font-size:.76rem;">+${extra} more task(s) — View All →</button></div>` : ""}
+      </div>
+    </details>`;
   }
 
   // Monthly progress calculations for scoped schools
@@ -1235,6 +1349,8 @@
         </div>
       </div>
 
+      ${renderRoleTasksNotificationHtml()}
+
       <!-- Clearly Separated Section 1: THIS MONTH ONLY -->
       <div class="d-flex align-items-center gap-2 mb-2 mt-1">
         <span class="badge text-bg-primary"><i class="bi bi-calendar-month me-1"></i>This Month</span>
@@ -1389,6 +1505,16 @@
     root.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => navigate(b.dataset.go));
     bindSchoolTableActions(root);
     root.querySelectorAll("[data-start-bv]").forEach((b) => b.onclick = () => openBlockValidationModal(b.dataset.startBv));
+    root.querySelectorAll("[data-dash-atr]").forEach((b) => b.onclick = () => openAtrModal(b.dataset.dashAtr));
+    const goMyTasks = (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      state.attFilter = { status: "all", type: "all", ownerRole: state.session.role, search: "", districtId: "all", blockId: "all", crcCode: "all" };
+      navigate("att");
+    };
+    const btnDashMyTasks = byId("btnDashMyTasks");
+    if (btnDashMyTasks) btnDashMyTasks.onclick = goMyTasks;
+    const btnDashMyTasksMore = byId("btnDashMyTasksMore");
+    if (btnDashMyTasksMore) btnDashMyTasksMore.onclick = goMyTasks;
 
     const bDashSurprise = byId("btnDashSurprise");
     if (bDashSurprise) bDashSurprise.onclick = () => openBlockValidationModal(null);
@@ -2130,7 +2256,14 @@
       trafficBadge,
       stepPillIcon,
       activeCustom: state.dynamicFields.filter((f) => f.active),
-      previousOpenATTs: state.atts.filter((x) => x.schoolCode === school.code && x.status !== "Closed"),
+      previousOpenATTs: state.atts.filter((x) => {
+        if (x.schoolCode !== school.code) return false;
+        // Show actions due on or before TODAY (both Open and Closed) —
+        // skip items already verified as done in a PREVIOUS visit and not re-opened!
+        if (x.dueDate && x.dueDate > TODAY && x.status === "Closed") return false;
+        if (x.status === "Closed" && x.crcVerified && x.crcVerifiedVisitId && x.crcVerifiedVisitId !== visit.id) return false;
+        return x.status !== "Closed" || !x.crcVerified || x.crcVerifiedVisitId === visit.id;
+      }),
       getDistrict,
       getBlock,
       getCRC
@@ -2139,6 +2272,21 @@
     root.innerHTML = `
       ${isFutureVisit ? `<div class="alert alert-info py-2 px-3 small mb-3"><i class="bi bi-calendar-event me-1"></i><strong>Upcoming Visit (${esc(fmtDate(visit.scheduledDate))}):</strong> Surveys can only be conducted on or after the scheduled date (till today: ${esc(fmtDate(TODAY))}).</div>` : ""}
       ${readOnly && !isFutureVisit ? `<div class="alert alert-secondary py-2 px-3 small mb-3 d-flex align-items-center gap-2 no-print"><i class="bi bi-eye-fill"></i><strong>View-Only Mode:</strong> This visit record cannot be edited.</div>` : ""}
+      ${isSubmitted ? (() => {
+        const isSchoolRole = state.session?.role === "school";
+        if (visit.schoolAcknowledged) {
+          return `<div class="alert alert-success py-2 px-3 small mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2 no-print">
+            <span><i class="bi bi-check2-all me-1"></i><strong>Acknowledged by School:</strong> Reviewed by <strong>${esc(visit.schoolAcknowledgedBy || school.hoi)}</strong> on ${esc(visit.schoolAcknowledgedAt || "")}.</span>
+          </div>`;
+        }
+        if (isSchoolRole) {
+          return `<div class="alert alert-warning py-2 px-3 small mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2 no-print">
+            <span><i class="bi bi-clipboard2-check me-1"></i><strong>School Acknowledgement Required:</strong> Please review the submitted findings and action points for your school.</span>
+            <button type="button" class="btn btn-sm btn-success" id="btnSchoolAckVisit"><i class="bi bi-check2-circle me-1"></i>Acknowledge Findings</button>
+          </div>`;
+        }
+        return `<div class="alert alert-light border py-2 px-3 small mb-3 text-muted no-print"><i class="bi bi-clock-history me-1"></i>School HoI acknowledgement pending.</div>`;
+      })() : ""}
       ${renderBlockValidationBannerHtml(visit)}
       <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div class="min-w-0">
@@ -2332,6 +2480,50 @@
       openFormPreviewModal(visit, school, tlLive, pendingItems);
     };
     const ciBtn = byId("btnTriggerCheckIn"); if (ciBtn) ciBtn.onclick = () => openCheckInModal(visit.id);
+    const ackBtn = byId("btnSchoolAckVisit");
+    if (ackBtn) ackBtn.onclick = () => {
+      visit.schoolAcknowledged = true;
+      visit.schoolAcknowledgedBy = state.session.displayName;
+      visit.schoolAcknowledgedAt = nowLabel();
+      logAudit(`School acknowledged findings for ${visit.id} (${school.name})`);
+      saveState();
+      showToast("Visit findings acknowledged.", "success");
+      renderSurvey(root);
+    };
+    root.querySelectorAll("[data-act-verify]").forEach((btn) => {
+      btn.onclick = () => {
+        const item = state.atts.find((x) => x.id === btn.dataset.actVerify);
+        if (!item) return;
+        item.status = "Closed";
+        item.crcVerified = true;
+        item.crcVerifiedVisitId = visit.id;
+        item.crcVerifiedDate = TODAY;
+        item.reopenRemark = "";
+        logAudit(`CRCC verified ${item.id} as DONE during ${visit.id}`);
+        saveState();
+        showToast(`${item.id} verified as Done — won't reappear on future visits unless re-opened.`, "success");
+        renderNav(); renderSurvey(root);
+      };
+    });
+    root.querySelectorAll("[data-act-reopen]").forEach((btn) => {
+      btn.onclick = () => {
+        const item = state.atts.find((x) => x.id === btn.dataset.actReopen);
+        if (!item) return;
+        const remark = window.prompt(`Enter remark for keeping open / re-opening ${item.id}:`, item.reopenRemark || "");
+        if (remark === null) return;
+        if (!remark.trim()) { showToast("A remark is required to re-open or flag an action.", "warning"); return; }
+        item.status = item.dueDate < TODAY ? "Overdue (ANTR)" : "Pending";
+        item.crcVerified = false;
+        item.crcVerifiedVisitId = "";
+        item.crcVerifiedDate = "";
+        item.reopenRemark = remark.trim();
+        item.reopenedBy = state.session.displayName;
+        logAudit(`CRCC re-opened ${item.id}: ${remark.trim()}`);
+        saveState();
+        showToast(`${item.id} marked Open/Re-opened with remark. Visible on School Dashboard.`, "warning");
+        renderNav(); renderSurvey(root);
+      };
+    });
     root.querySelectorAll("[data-start-bv]").forEach((btn) => btn.onclick = () => openBlockValidationModal(btn.dataset.startBv));
 
     root.querySelectorAll("[data-field]").forEach((el) => {
@@ -2547,11 +2739,11 @@
     const st = getSurvey()?.calcStaffTotals(a);
     const totalTeachers = st?.hasAny ? st.total : Number(a.teachersActual);
     if (Number(a.fireExtinguishersActual) < school.emmis.fireExtinguishers && !state.atts.some((x) => x.visitId === visit.id && x.mismatchField === "Fire Extinguishers")) {
-      state.atts.unshift({ id: "ATT-2627-" + Math.floor(200 + Math.random() * 799), session: visit.session, visitId: visit.id, schoolCode: school.code, category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert", isMismatch: true, mismatchField: "Fire Extinguishers", emmisVal: school.emmis.fireExtinguishers, groundVal: Number(a.fireExtinguishersActual), issue: `Fire extinguishers: EMMIS shows ${school.emmis.fireExtinguishers}, functional count is ${a.fireExtinguishersActual}.`, recommendedAction: "Refill/replace expired extinguishers and verify inventory.", owner: `School Admin (${school.hoi})`, dueDate: "2027-01-15", status: "Pending", atrRemarks: "", escalated: false });
+      state.atts.unshift({ id: "ATT-2627-" + Math.floor(200 + Math.random() * 799), session: visit.session, visitId: visit.id, schoolCode: school.code, category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert", isMismatch: true, mismatchField: "Fire Extinguishers", emmisVal: school.emmis.fireExtinguishers, groundVal: Number(a.fireExtinguishersActual), issue: `Fire extinguishers: EMMIS shows ${school.emmis.fireExtinguishers}, functional count is ${a.fireExtinguishersActual}.`, recommendedAction: "Refill/replace expired extinguishers and verify inventory.", ownerRole: "school", owner: formatOwnerLabelForRole("school", school), dueDate: "2027-01-15", status: "Pending", atrRemarks: "", escalated: false });
       autoCreated++;
     }
     if (isFinite(totalTeachers) && totalTeachers !== school.emmis.teachers && !state.atts.some((x) => x.visitId === visit.id && x.mismatchField === "Teaching Staff")) {
-      state.atts.unshift({ id: "ATT-2627-" + Math.floor(200 + Math.random() * 799), session: visit.session, visitId: visit.id, schoolCode: school.code, category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert", isMismatch: true, mismatchField: "Teaching Staff", emmisVal: school.emmis.teachers, groundVal: totalTeachers, issue: `Teaching staff mismatch: EMMIS shows ${school.emmis.teachers}, actual count is ${totalTeachers}.`, recommendedAction: "Update employee records in EMMIS.", owner: "School Operator / Block Office", dueDate: "2027-01-12", status: "Pending", atrRemarks: "", escalated: false });
+      state.atts.unshift({ id: "ATT-2627-" + Math.floor(200 + Math.random() * 799), session: visit.session, visitId: visit.id, schoolCode: school.code, category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert", isMismatch: true, mismatchField: "Teaching Staff", emmisVal: school.emmis.teachers, groundVal: totalTeachers, issue: `Teaching staff mismatch: EMMIS shows ${school.emmis.teachers}, actual count is ${totalTeachers}.`, recommendedAction: "Update employee records in EMMIS.", ownerRole: "school", owner: formatOwnerLabelForRole("school", school), dueDate: "2027-01-12", status: "Pending", atrRemarks: "", escalated: false });
       autoCreated++;
     }
     logAudit(`Submitted ${visit.id} for ${school.name} (${finalTL.toUpperCase()})`);
@@ -2625,10 +2817,12 @@
   function renderATTs(root) {
     const allYear = scopedATTs();
     const af = ensureLocFilter(state.attFilter);
+    if (!af.ownerRole) af.ownerRole = "all";
     const q = (af.search || "").toLowerCase();
     const list = allYear.filter((a) => {
       if (!matchesLocationFilter(getSchool(a.schoolCode), af)) return false;
       if (af.status !== "all" && a.status !== af.status) return false;
+      if (af.ownerRole !== "all" && inferOwnerRole(a) !== af.ownerRole) return false;
       if (af.type === "mismatch" && !a.isMismatch) return false;
       if (af.type === "ground" && a.isMismatch) return false;
       if (q) {
@@ -2652,10 +2846,10 @@
         <div class="emmis-card p-3 small" style="background:#f8fafc;border-left:4px solid #346cb0;">
           <div class="fw-bold text-dark mb-1"><i class="bi bi-lightbulb me-1 text-primary"></i>How ATT / ATR / ANTR Actions Are Created &amp; Resolved</div>
           <ul class="mb-0 ps-3 text-muted" style="line-height:1.5;">
-            <li><strong>Auto-Created (EMMIS Mismatch):</strong> When a CRCC submits a survey and <em>Teaching Staff</em> or <em>Functional Fire Extinguishers</em> differ from EMMIS records, an <strong>EMMIS Mismatch Alert</strong> is automatically added here.</li>
-            <li><strong>Manually Assigned:</strong> CRCC and Block officers can click <strong>Assign Action</strong> (or create one during a Block Surprise Visit) for ground findings such as drinking water, toilets, or safety drills.</li>
-            <li><strong>Action Taken (ATR):</strong> School Admin / Operator updates progress &amp; remarks (<em>In Progress</em>) after fixing the issue.</li>
-            <li><strong>Verify, Close &amp; Escalate:</strong> CRCC can update field follow-ups, mark resolved/verified items <strong>Closed</strong>, or <strong>Escalate</strong> unresolved issues to Block/District. Block, District &amp; HQ review, escalate, and close final actions.</li>
+            <li><strong>Auto-Created (EMMIS Mismatch):</strong> When a CRCC submits a survey and <em>Teaching Staff</em> or <em>Functional Fire Extinguishers</em> differ from EMMIS records, an <strong>EMMIS Mismatch Alert</strong> is automatically assigned to the <strong>School</strong>.</li>
+            <li><strong>Manually Assigned:</strong> CRCC and Block officers can click <strong>Assign Action</strong> (or create one during a Block Surprise Visit) and assign it to <em>School</em>, <em>Cluster</em>, <em>Block</em>, <em>District</em>, or <em>Department / HQ</em>.</li>
+            <li><strong>School Updates &amp; Closes (ATR + Proof):</strong> School Admin / Operator updates progress, attaches optional proof photo/receipt, and can mark resolved actions <strong>Closed</strong>.</li>
+            <li><strong>Verify on Re-Visit / Re-Open:</strong> On the next visit, CRCC sees all open and unverified closed actions due till today. Verified items won't appear again; incomplete ones can be <strong>re-opened with a remark</strong>. Block Officers can also validate both <strong>School &amp; CRCC actions</strong> during Surprise Visits.</li>
             <li><strong>Overdue (ANTR):</strong> Open actions past their due date are flagged as <em>Action Not Taken Report (ANTR)</em>.</li>
           </ul>
         </div>
@@ -2663,6 +2857,7 @@
       <div class="emmis-filter-bar mb-3"><div class="row g-2 align-items-end">
         <div class="col-md-3"><label class="form-label small mb-1" for="afSearch">Search School / Issue / ID</label><input id="afSearch" type="search" class="form-control" value="${esc(af.search || "")}" placeholder="Search..."></div>
         ${renderLocationFilterFields(af, "af")}
+        <div class="col-6 col-md-2"><label class="form-label small mb-1" for="afOwnerRole">Responsible Role</label><select id="afOwnerRole" class="form-select"><option value="all">All Roles</option>${(DATA.RESPONSIBLE_ROLES || []).map((r) => `<option value="${r.key}" ${af.ownerRole === r.key ? "selected" : ""}>${esc(r.label)}</option>`).join("")}</select></div>
         <div class="col-6 col-md-2"><label class="form-label small mb-1" for="afStatus">Status</label><select id="afStatus" class="form-select"><option value="all">All</option>${["Overdue (ANTR)","Pending","In Progress","Closed"].map((x) => `<option ${af.status === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
         <div class="col-6 col-md-2"><label class="form-label small mb-1" for="afType">Type</label><select id="afType" class="form-select"><option value="all">All</option><option value="mismatch" ${af.type === "mismatch" ? "selected" : ""}>Data Mismatch</option><option value="ground" ${af.type === "ground" ? "selected" : ""}>Visit Findings</option></select></div>
         <div class="col-12 col-md-2"><button type="button" class="btn btn-light btn-sm w-100 border" id="btnAfReset" style="min-block-size:36px;"><i class="bi bi-x-circle me-1"></i> Clear</button></div>
@@ -2679,9 +2874,9 @@
           <tbody>
             ${list.map((a) => `<tr>
               <th><div>${esc(a.id)} ${a.isMismatch ? `<span class="badge text-bg-warning">Mismatch</span>` : ""}</div><div class="fw-normal text-muted" style="font-size:.73rem;">${esc(getSchool(a.schoolCode)?.name || a.schoolCode)}</div></th>
-              <td data-label="Issue"><div class="small fw-semibold">${esc(a.issue)}</div><div class="text-muted" style="font-size:.73rem;">${esc(a.recommendedAction)}</div>${a.atrRemarks ? `<div class="text-success mt-1" style="font-size:.73rem;">ATR: ${esc(a.atrRemarks)}</div>` : ""}</td>
-              <td data-label="Owner"><div class="small">${esc(a.owner)}</div><div class="text-muted" style="font-size:.72rem;">Due: ${esc(fmtDate(a.dueDate))}</div></td>
-              <td data-label="Status"><span class="badge ${a.status === "Closed" ? "text-bg-success" : a.status === "Overdue (ANTR)" ? "text-bg-danger" : a.status === "In Progress" ? "text-bg-info" : "text-bg-warning"}">${esc(a.status)}</span>${a.escalated ? `<div class="text-danger mt-1" style="font-size:.7rem;">Escalated</div>` : ""}</td>
+              <td data-label="Issue"><div class="small fw-semibold">${esc(a.issue)}</div><div class="text-muted" style="font-size:.73rem;">${esc(a.recommendedAction)}</div>${a.atrRemarks ? `<div class="text-success mt-1" style="font-size:.73rem;">ATR: ${esc(a.atrRemarks)}</div>` : ""}${a.reopenRemark ? `<div class="text-danger mt-1" style="font-size:.73rem;">Re-opened: ${esc(a.reopenRemark)}</div>` : ""}${a.atrProofDataUrl ? `<div class="mt-1 d-flex align-items-center gap-1"><img src="${a.atrProofDataUrl}" alt="Proof" style="width:40px;height:28px;object-fit:cover;border-radius:2px;border:1px solid #cbd5e1;"><span class="text-muted" style="font-size:.69rem;">${esc(a.atrProofName || "Proof attached")}</span></div>` : (a.atrProofName ? `<div class="text-primary mt-1" style="font-size:.71rem;"><i class="bi bi-paperclip me-1"></i>${esc(a.atrProofName)}</div>` : "")}</td>
+              <td data-label="Owner"><div class="mb-1">${ownerRoleBadge(inferOwnerRole(a))}</div><div class="small">${esc(a.owner)}</div><div class="text-muted" style="font-size:.72rem;">Due: ${esc(fmtDate(a.dueDate))}</div></td>
+              <td data-label="Status"><span class="badge ${a.status === "Closed" ? "text-bg-success" : a.status === "Overdue (ANTR)" ? "text-bg-danger" : a.status === "In Progress" ? "text-bg-info" : "text-bg-warning"}">${esc(a.status)}</span>${a.crcVerified ? `<div class="text-success mt-1" style="font-size:.68rem;"><i class="bi bi-patch-check-fill me-1"></i>CRCC Verified</div>` : ""}${a.blockVerified ? `<div class="text-primary mt-1" style="font-size:.68rem;"><i class="bi bi-patch-check-fill me-1"></i>Block Verified</div>` : ""}${a.escalated ? `<div class="text-danger mt-1" style="font-size:.7rem;">Escalated</div>` : ""}</td>
               <td data-label="Actions"><div class="d-flex flex-wrap gap-1 justify-content-end">
                 ${a.visitId ? `<button class="btn btn-sm btn-outline-secondary" data-att-visit="${esc(a.visitId)}" title="Open linked visit"><i class="bi bi-eye me-1"></i>Visit</button>` : ""}
                 ${!isArchiveYear() && (can("att", "updateATR") || can("att", "close")) ? `<button class="btn btn-sm btn-outline-primary" data-atr="${a.id}">${can("att", "close") ? "Update / Close" : "Update ATR"}</button>` : ""}
@@ -2693,9 +2888,10 @@
       </div></div>`;
     byId("afSearch").oninput = (e) => { const pos = e.target.selectionStart; af.search = e.target.value; renderATTs(root); const inp = byId("afSearch"); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } };
     bindLocationFilterFields(af, "af", () => { saveState(); renderATTs(root); });
+    byId("afOwnerRole").onchange = (e) => { af.ownerRole = e.target.value; renderATTs(root); };
     byId("afStatus").onchange = (e) => { af.status = e.target.value; renderATTs(root); };
     byId("afType").onchange = (e) => { af.type = e.target.value; renderATTs(root); };
-    byId("btnAfReset").onclick = () => { state.attFilter = { status: "all", type: "all", search: "", districtId: "all", blockId: "all", crcCode: "all" }; renderATTs(root); };
+    byId("btnAfReset").onclick = () => { state.attFilter = { status: "all", type: "all", ownerRole: "all", search: "", districtId: "all", blockId: "all", crcCode: "all" }; renderATTs(root); };
     const newBtn = byId("btnNewAtt"); if (newBtn) newBtn.onclick = openAddAttModal;
     root.querySelectorAll("[data-att-visit]").forEach((b) => b.onclick = () => { state.activeVisitId = b.dataset.attVisit; state.activeWizardStep = 0; navigate("survey"); });
     root.querySelectorAll("[data-atr]").forEach((b) => b.onclick = () => openAtrModal(b.dataset.atr));
@@ -3371,12 +3567,52 @@
             <label class="form-label fw-semibold small" for="bvOverallFb">Overall Survey / School Feedback <span class="text-danger">*</span></label>
             <textarea id="bvOverallFb" class="form-control" rows="2" required placeholder="Overall findings from your surprise visit..."></textarea>
           </div>
+          ${(() => {
+            const valActs = state.atts.filter((x) => {
+              if (x.schoolCode !== school.code) return false;
+              const rk = inferOwnerRole(x);
+              if (rk !== "school" && rk !== "crc") return false;
+              return x.status !== "Closed" || !x.blockVerified;
+            });
+            if (!valActs.length) return "";
+            return `<div class="mb-3 p-2 rounded-2 border bg-light">
+              <div class="fw-semibold small text-dark mb-2"><i class="bi bi-list-check text-primary me-1"></i>Validate School &amp; CRCC Actions (${valActs.length})</div>
+              <div class="d-flex flex-column gap-2">
+                ${valActs.map((x) => `<div class="p-2 bg-white border rounded-1 d-flex flex-wrap justify-content-between align-items-start gap-2">
+                  <div class="min-w-0 flex-grow-1">
+                    <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                      ${ownerRoleBadge(inferOwnerRole(x))}
+                      <span class="badge ${x.status === "Closed" ? "text-bg-success" : x.status === "Overdue (ANTR)" ? "text-bg-danger" : "text-bg-warning text-dark"}" style="font-size:.64rem;">${esc(x.status)}</span>
+                      ${x.blockVerified ? `<span class="badge text-bg-primary" style="font-size:.63rem;">Block Verified</span>` : ""}
+                      <span class="text-muted" style="font-size:.7rem;">Due: ${esc(fmtDate(x.dueDate))}</span>
+                    </div>
+                    <div class="small fw-semibold">${esc(x.issue)}</div>
+                    ${x.atrRemarks ? `<div class="text-success" style="font-size:.71rem;">ATR: ${esc(x.atrRemarks)}</div>` : ""}
+                    ${x.atrProofDataUrl ? `<img src="${x.atrProofDataUrl}" alt="Proof" class="mt-1" style="width:44px;height:30px;object-fit:cover;border-radius:2px;border:1px solid #cbd5e1;">` : ""}
+                  </div>
+                  <div class="d-flex gap-1 flex-shrink-0">
+                    <button type="button" class="btn btn-sm ${x.blockVerified ? "btn-primary" : "btn-outline-success"}" style="min-block-size:26px;font-size:.7rem;" data-bv-act-verify="${esc(x.id)}" ${x.blockVerified ? "disabled" : ""}>Verify Done</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" style="min-block-size:26px;font-size:.7rem;" data-bv-act-reopen="${esc(x.id)}">Re-open</button>
+                  </div>
+                </div>`).join("")}
+              </div>
+            </div>`;
+          })()}
           <div class="form-check border rounded-2 p-2 ps-5 bg-light">
             <input class="form-check-input" type="checkbox" id="bvCreateAtt">
             <label class="form-check-label small fw-semibold" for="bvCreateAtt">Also create a Follow-Up Action (ATT) from this Surprise Visit</label>
             <div id="bvAttBox" class="mt-2 d-none">
-              <input type="text" class="form-control form-control-sm mb-1" id="bvAttIssue" placeholder="Issue description for ATT...">
-              <input type="date" class="form-control form-control-sm" id="bvAttDue" value="${addDays(TODAY, 14)}" style="max-width:200px;">
+              <input type="text" class="form-control form-control-sm mb-2" id="bvAttIssue" placeholder="Issue description for ATT...">
+              <div class="row g-2">
+                <div class="col-7">
+                  <select id="bvAttRole" class="form-select form-select-sm" aria-label="Responsible role">
+                    ${(DATA.RESPONSIBLE_ROLES || []).map((r) => `<option value="${r.key}">${esc(r.label)}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="col-5">
+                  <input type="date" class="form-control form-control-sm" id="bvAttDue" value="${addDays(TODAY, 14)}">
+                </div>
+              </div>
             </div>
           </div>`;
 
@@ -3393,6 +3629,35 @@
           };
         });
         byId("bvCreateAtt").onchange = (e) => byId("bvAttBox").classList.toggle("d-none", !e.target.checked);
+        body.querySelectorAll("[data-bv-act-verify]").forEach((btn) => {
+          btn.onclick = () => {
+            const it = state.atts.find((x) => x.id === btn.dataset.bvActVerify);
+            if (!it) return;
+            it.status = "Closed";
+            it.blockVerified = true;
+            it.blockVerifiedDate = TODAY;
+            it.crcVerified = true;
+            it.reopenRemark = "";
+            saveState();
+            showToast(`${it.id} verified by Block Officer.`, "success");
+            renderStep();
+          };
+        });
+        body.querySelectorAll("[data-bv-act-reopen]").forEach((btn) => {
+          btn.onclick = () => {
+            const it = state.atts.find((x) => x.id === btn.dataset.bvActReopen);
+            if (!it) return;
+            const rem = window.prompt(`Enter remark for re-opening ${it.id}:`, it.reopenRemark || "");
+            if (rem === null || !rem.trim()) { if (rem !== null) showToast("Remark required to re-open.", "warning"); return; }
+            it.status = it.dueDate < TODAY ? "Overdue (ANTR)" : "Pending";
+            it.blockVerified = false;
+            it.crcVerified = false;
+            it.reopenRemark = rem.trim();
+            saveState();
+            showToast(`${it.id} re-opened with remark.`, "warning");
+            renderStep();
+          };
+        });
       }
     };
 
@@ -3435,6 +3700,7 @@
 
       if (byId("bvCreateAtt").checked) {
         const issueTxt = byId("bvAttIssue").value.trim() || overallFb;
+        const rKey = byId("bvAttRole")?.value || "school";
         state.atts.unshift({
           id: "ATT-2627-" + Math.floor(400 + Math.random() * 599),
           session: state.selectedYear,
@@ -3445,7 +3711,8 @@
           type: "Ground Finding",
           issue: `[Block Validation ${bvId}] ${issueTxt}`,
           recommendedAction: fbCrc || "Address findings verified during Block surprise visit.",
-          owner: `School Admin (${school.hoi})`,
+          ownerRole: rKey,
+          owner: formatOwnerLabelForRole(rKey, school),
           dueDate: byId("bvAttDue").value || addDays(TODAY, 14),
           status: "Pending",
           atrRemarks: "",
@@ -4046,6 +4313,11 @@
     const btnShutter = byId("btnShutterCapture");
     const btnRetake = byId("btnCamRetake");
     const btnUpload = byId("btnCamConfirmUpload");
+    const chkSafe = byId("chkChildSafe");
+    if (chkSafe) {
+      chkSafe.checked = false;
+      chkSafe.onchange = () => { btnUpload.disabled = !chkSafe.checked; };
+    }
 
     const showCaptureStage = () => {
       stageCap.classList.remove("d-none");
@@ -4053,6 +4325,8 @@
       btnShutter.classList.remove("d-none");
       btnRetake.classList.add("d-none");
       btnUpload.classList.add("d-none");
+      btnUpload.disabled = true;
+      if (chkSafe) chkSafe.checked = false;
     };
     showCaptureStage();
 
@@ -4095,6 +4369,7 @@
       btnShutter.classList.add("d-none");
       btnRetake.classList.remove("d-none");
       btnUpload.classList.remove("d-none");
+      btnUpload.disabled = !(chkSafe && chkSafe.checked);
     };
 
     btnRetake.onclick = () => {
@@ -4104,6 +4379,11 @@
 
     btnUpload.onclick = () => {
       if (!pendingPhoto) return;
+      if (chkSafe && !chkSafe.checked) {
+        showToast("Please confirm the child-safeguarding notice before uploading.", "warning");
+        return;
+      }
+      pendingPhoto.childSafeConfirmed = true;
       visit.photos = visit.photos || [];
       visit.photos.push(pendingPhoto);
       logAudit(`Uploaded geo-tagged photo (${pendingPhoto.section}) for ${school.name}`);
@@ -4122,9 +4402,33 @@
     const canClose = can("att", "close");
     const statuses = canClose ? ["Pending", "In Progress", "Overdue (ANTR)", "Closed"] : ["Pending", "In Progress", "Overdue (ANTR)"];
     byId("atrModalBody").innerHTML = `<div class="small mb-2 p-2 rounded-3 bg-light border"><strong>${esc(item.id)}</strong> — ${esc(item.issue)}${item.isMismatch ? ` <span class="badge text-bg-warning ms-1">EMMIS Mismatch</span>` : ""}</div>
+      ${item.reopenRemark ? `<div class="alert alert-danger py-1 px-2 small mb-2"><strong>Re-opened Remark:</strong> ${esc(item.reopenRemark)}</div>` : ""}
       <div class="mb-3"><label for="atrStatusSel" class="form-label small">Status</label><select id="atrStatusSel" class="form-select">${statuses.map((s) => `<option ${item.status === s ? "selected" : ""}>${s}</option>`).join("")}</select>
-      ${!canClose ? `<div class="form-text small">School Admins submit Action Taken progress; CRCC / Block / District verify &amp; mark Closed.</div>` : ""}</div>
-      <div class="mb-1"><label for="atrRemInput" class="form-label small">Action Taken Remarks</label><textarea id="atrRemInput" class="form-control" rows="3" required>${esc(item.atrRemarks || "")}</textarea></div>`;
+      <div class="form-text small">Schools can update &amp; mark resolved items Closed; CRCC/Block verify on re-visit (or re-open with remark).</div></div>
+      <div class="mb-3"><label for="atrRemInput" class="form-label small">Action Taken Remarks</label><textarea id="atrRemInput" class="form-control" rows="3" required>${esc(item.atrRemarks || "")}</textarea></div>
+      <div class="mb-1">
+        <label for="atrProofFile" class="form-label small">Upload Proof Photo / Receipt <span class="text-muted">(optional — recommended when closing)</span></label>
+        <input type="file" id="atrProofFile" class="form-control form-control-sm" accept="image/*,.pdf">
+        <div id="atrProofPreview" class="mt-2">
+          ${item.atrProofDataUrl ? `<div class="d-flex align-items-center gap-2"><img src="${item.atrProofDataUrl}" alt="ATR proof" style="width:72px;height:52px;object-fit:cover;border-radius:3px;border:1px solid #cbd5e1;"><span class="small text-success fw-semibold">${esc(item.atrProofName || "Proof attached")}</span></div>` : (item.atrProofName ? `<span class="small text-primary"><i class="bi bi-paperclip me-1"></i>${esc(item.atrProofName)}</span>` : "")}
+        </div>
+      </div>`;
+    state._pendingAtrProof = null;
+    byId("atrProofFile").onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (file.type.startsWith("image/")) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          state._pendingAtrProof = { name: file.name, dataUrl: reader.result };
+          byId("atrProofPreview").innerHTML = `<div class="d-flex align-items-center gap-2"><img src="${reader.result}" alt="ATR proof preview" style="width:72px;height:52px;object-fit:cover;border-radius:3px;border:1px solid #cbd5e1;"><span class="small text-success fw-semibold">${esc(file.name)}</span></div>`;
+        };
+        reader.readAsDataURL(file);
+      } else {
+        state._pendingAtrProof = { name: file.name, dataUrl: "" };
+        byId("atrProofPreview").innerHTML = `<span class="small text-primary"><i class="bi bi-paperclip me-1"></i>${esc(file.name)}</span>`;
+      }
+    };
     new bootstrap.Modal(byId("atrModal")).show();
   }
 
@@ -4208,18 +4512,41 @@
     byId("atrForm").onsubmit = (e) => {
       e.preventDefault();
       const item = state.atts.find((x) => x.id === state.selectedAtrId);
-      item.status = byId("atrStatusSel").value; item.atrRemarks = byId("atrRemInput").value.trim();
+      const newStatus = byId("atrStatusSel").value;
+      item.status = newStatus;
+      item.atrRemarks = byId("atrRemInput").value.trim();
+      if (state._pendingAtrProof) {
+        item.atrProofName = state._pendingAtrProof.name;
+        item.atrProofDataUrl = state._pendingAtrProof.dataUrl;
+        state._pendingAtrProof = null;
+      }
+      if (newStatus === "Closed" && state.session?.role === "school") {
+        // School closed it — awaits CRCC/Block verification on next visit
+        item.crcVerified = false;
+        item.blockVerified = false;
+      }
       logAudit(`Updated ${item.id} → ${item.status}`);
       saveState(); bootstrap.Modal.getInstance(byId("atrModal")).hide();
-      showToast("Action updated.", "success"); renderNav(); renderATTs(byId("viewRoot"));
+      showToast(newStatus === "Closed" && state.session?.role === "school" ? "Action marked Closed — CRCC will verify on next visit." : "Action updated.", "success");
+      renderNav(); renderView();
     };
 
     byId("addAttForm").onsubmit = (e) => {
       e.preventDefault();
+      const scCode = byId("attSchool").value;
+      const sc = getSchool(scCode);
+      const roleKey = byId("attOwnerRole").value || "school";
       const id = "ATT-2627-" + Math.floor(300 + Math.random() * 699);
-      state.atts.unshift({ id, session: state.selectedYear, visitId: state.activeVisitId || "", schoolCode: byId("attSchool").value, category: "Follow-Up", severity: byId("attSeverity").value, type: "Ground Finding", issue: byId("attIssue").value.trim(), recommendedAction: byId("attAction").value.trim(), owner: byId("attOwner").value.trim(), dueDate: byId("attDueDate").value, status: "Pending", atrRemarks: "", escalated: false, isMismatch: false });
+      state.atts.unshift({
+        id, session: state.selectedYear, visitId: state.activeVisitId || "", schoolCode: scCode,
+        category: "Follow-Up", severity: byId("attSeverity").value, type: "Ground Finding",
+        issue: byId("attIssue").value.trim(), recommendedAction: byId("attAction").value.trim(),
+        ownerRole: roleKey, owner: formatOwnerLabelForRole(roleKey, sc),
+        dueDate: byId("attDueDate").value, status: "Pending", atrRemarks: "", escalated: false, isMismatch: false
+      });
       saveState(); e.target.reset(); bootstrap.Modal.getInstance(byId("addAttModal")).hide();
-      showToast("Action assigned.", "success"); renderNav(); renderATTs(byId("viewRoot"));
+      showToast(`Action assigned to ${ownerRoleLabel(roleKey)} — visible on their Dashboard.`, "success");
+      renderNav(); renderView();
     };
 
     byId("addFieldForm").onsubmit = (e) => {
