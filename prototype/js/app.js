@@ -11,7 +11,7 @@
   const STORAGE_KEY = "emmis_smm_prototype_v12";
   const URL_PARAMS = new URLSearchParams(window.location.search);
   const IS_EMBEDDED = URL_PARAMS.get("embedded") === "1";
-  const EMBEDDED_URL = "index.html?embedded=1&v=20261223q";
+  const EMBEDDED_URL = "index.html?embedded=1&v=20261223r";
   const TODAY = DATA.TODAY_STR || "2026-12-22"; // Simulated "today" matching seed visits
 
   const DEVICE_DIMS = {
@@ -1152,6 +1152,7 @@
       case "visits": renderVisits(root); break;
       case "visitRecords": renderVisitRecords(root); break;
       case "validations": renderBlockValidations(root); break;
+      case "blockValidation": renderBlockValidationPage(root); break;
       case "survey": renderSurvey(root); break;
       case "schools": renderSchools(root); break;
       case "att": renderATTs(root); break;
@@ -3426,49 +3427,109 @@
       showToast("No submitted CRCC surveys found in this block to validate yet.", "warning");
       return;
     }
+    const targetId = preselectVisitId && candidates.some((c) => c.id === preselectVisitId) ? preselectVisitId : candidates[0].id;
+    state._bvDraft = {
+      selectedVisitId: targetId,
+      step: 1,
+      checkInInfo: null,
+      verdict: "Fully Verified / Accurate",
+      trafficLight: getVisit(targetId)?.trafficLight || "yellow",
+      trafficLightRemark: "",
+      feedbackToCrc: "",
+      overallFeedback: "",
+      createAtt: false,
+      attIssue: "",
+      attRole: "school",
+      attDue: addDays(TODAY, 14)
+    };
+    navigate("blockValidation");
+  }
 
-    let step = 1; // 1 = select school + check-in, 2 = validate & feedback
-    let selectedVisitId = preselectVisitId && candidates.some((c) => c.id === preselectVisitId) ? preselectVisitId : candidates[0].id;
-    let checkInInfo = null;
+  function renderBlockValidationPage(root) {
+    if (state.session?.role !== "block") {
+      root.innerHTML = `<div class="alert alert-warning small">Only Block Officers can access the Surprise Visit &amp; Validation page.</div>`;
+      return;
+    }
+    const candidates = scopedVisits()
+      .filter((v) => v.status === "Submitted")
+      .sort((a, b) => String(b.scheduledDate).localeCompare(String(a.scheduledDate)));
 
-    const modalEl = byId("blockValidationModal");
-    const body = byId("blockValidationBody");
-    const btnBack = byId("btnBvBack");
-    const btnCheckIn = byId("btnBvDoCheckIn");
-    const btnSubmit = byId("btnBvSubmit");
-    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    if (!candidates.length) {
+      root.innerHTML = `<div class="emmis-card p-4 text-center text-muted">No submitted CRCC surveys found in this block to validate yet.</div>`;
+      return;
+    }
 
-    const renderStep = () => {
-      const visit = getVisit(selectedVisitId);
-      const school = getSchool(visit.schoolCode);
-      const radius = state.config.gpsRadiusM;
+    const d = state._bvDraft || (state._bvDraft = {
+      selectedVisitId: candidates[0].id,
+      step: 1,
+      checkInInfo: null,
+      verdict: "Fully Verified / Accurate",
+      trafficLight: candidates[0].trafficLight || "yellow",
+      trafficLightRemark: "",
+      feedbackToCrc: "",
+      overallFeedback: "",
+      createAtt: false,
+      attIssue: "",
+      attRole: "school",
+      attDue: addDays(TODAY, 14)
+    });
 
-      btnBack.classList.toggle("d-none", step === 1);
-      btnCheckIn.classList.toggle("d-none", step !== 1);
-      btnSubmit.classList.toggle("d-none", step !== 2);
+    const visit = getVisit(d.selectedVisitId) || candidates[0];
+    d.selectedVisitId = visit.id;
+    const school = getSchool(visit.schoolCode);
+    const radius = state.config.gpsRadiusM;
+    const a = visit.answers || {};
+    const defs = DATA.TRAFFIC_LIGHT_DEFS || [];
+    const colorMap = {
+      green:  { bg: "#ecfdf3", border: "#16a34a", dot: "#16a34a", text: "#14532d" },
+      yellow: { bg: "#fffbeb", border: "#d97706", dot: "#f59e0b", text: "#78350f" },
+      red:    { bg: "#fef2f2", border: "#dc2626", dot: "#dc2626", text: "#7f1d1d" }
+    };
 
-      if (step === 1) {
-        const a = visit.answers || {};
-        body.innerHTML = `
-          <div class="alert alert-info py-2 px-3 small mb-3">
-            <i class="bi bi-info-circle me-1"></i><strong>Separate Surprise Visit Record:</strong> This validation never overwrites the CRCC's submitted survey. Your verdict, rating, and feedback will be saved separately and visible to the CRCC, District, and HQ.
-          </div>
+    const valActs = state.atts.filter((x) => {
+      if (x.schoolCode !== school.code) return false;
+      const rk = inferOwnerRole(x);
+      if (rk !== "school" && rk !== "crc") return false;
+      return x.status !== "Closed" || !x.blockVerified;
+    });
+
+    root.innerHTML = `
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+          <h1 class="h4 fw-bold mb-0"><i class="bi bi-patch-check-fill text-primary me-1"></i>Block Random Surprise Visit &amp; Validation</h1>
+          <div class="text-muted small">Optional separate verification record — does not overwrite the CRCC's original survey. When saved, Block rating takes priority.</div>
+          ${emmisBreadcrumb("Surprise Visit & Validation")}
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="btnBvPageBackList"><i class="bi bi-arrow-left me-1"></i>Back to Validations</button>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="btnBvViewCrcSurvey"><i class="bi bi-eye me-1"></i>View Full CRCC Survey</button>
+        </div>
+      </div>
+
+      ${d.step === 1 ? `
+      <div class="emmis-card mb-3">
+        <div class="emmis-card-header"><h2 class="h6 fw-bold mb-0">Step 1: Select School &amp; Complete Block Officer Check-In</h2></div>
+        <div class="p-3 p-md-4">
           <div class="mb-3">
-            <label class="form-label fw-semibold small" for="bvVisitSelect">Select School (CRCC-Submitted Survey)</label>
+            <label class="form-label fw-semibold small" for="bvVisitSelect">Select Any School With a CRCC-Submitted Survey</label>
             <select id="bvVisitSelect" class="form-select">
               ${candidates.map((v) => {
                 const sc = getSchool(v.schoolCode);
                 const already = getLatestValidationForVisit(v.id);
-                return `<option value="${v.id}" ${v.id === selectedVisitId ? "selected" : ""}>${esc(sc?.name || v.schoolCode)} (${esc(sc?.category || "")}) — ${esc(fmtDate(v.scheduledDate))} by ${esc(v.officerName)} [${(v.trafficLight || "—").toUpperCase()}]${already ? " · Validated" : ""}</option>`;
+                return `<option value="${v.id}" ${v.id === d.selectedVisitId ? "selected" : ""}>${esc(sc?.name || v.schoolCode)} (${esc(sc?.category || "")}) — ${esc(fmtDate(v.scheduledDate))} by ${esc(v.officerName)} [${(v.trafficLight || "—").toUpperCase()}]${already ? " · Validated" : ""}</option>`;
               }).join("")}
             </select>
           </div>
-          <div class="p-2 p-md-3 rounded-2 border bg-light mb-3">
+
+          <div class="p-3 rounded-2 border bg-light mb-3">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-              <div class="fw-bold small text-dark">CRCC Submitted Summary (${esc(visit.id)})</div>
-              <div class="d-flex align-items-center gap-1">${trafficBadge(visit.trafficLight)}</div>
+              <div>
+                <div class="fw-bold small text-dark">${esc(school.name)} <span class="badge text-bg-light border text-dark ms-1">${esc(school.category)}</span></div>
+                <div class="text-muted" style="font-size:.73rem;">UDISE ${esc(school.udise)} · Head: ${esc(school.hoi)} · CRCC Visit: ${esc(visit.id)} (${esc(fmtDate(visit.scheduledDate))}) by ${esc(visit.officerName)}</div>
+              </div>
+              ${trafficBadge(visit.trafficLight)}
             </div>
-            <div class="row g-2" style="font-size:.78rem;">
+            <div class="row g-2 small">
               <div class="col-6 col-md-3"><span class="text-muted">Teachers:</span> <strong>${esc(a.teachersActual ?? "—")}</strong> <span class="text-muted">(EMMIS ${school.emmis.teachers})</span></div>
               <div class="col-6 col-md-3"><span class="text-muted">Extinguishers:</span> <strong>${esc(a.fireExtinguishersActual ?? "—")}</strong> <span class="text-muted">(EMMIS ${school.emmis.fireExtinguishers})</span></div>
               <div class="col-6 col-md-3"><span class="text-muted">Drinking Water:</span> <strong>${esc(a.drinkingWaterActual || "—")}</strong></div>
@@ -3476,80 +3537,89 @@
               <div class="col-12"><span class="text-muted">CRCC Status Remark:</span> ${esc(visit.trafficLightRemark || "No remark added.")}</div>
             </div>
           </div>
-          <h3 class="h6 fw-bold mb-2"><i class="bi bi-geo-alt-fill text-primary me-1"></i>Step 1: Block Officer On-Campus Check-In</h3>
-          <div class="mb-2">
-            <label for="bvDistSlider" class="form-label small d-flex justify-content-between"><span>Distance from School Campus</span><strong id="bvDistVal">${school.hasGIS ? "35 m" : "No Pin"}</strong></label>
-            <input type="range" class="form-range" id="bvDistSlider" min="10" max="600" step="5" value="35" ${school.hasGIS ? "" : "disabled"}>
-          </div>
-          <div class="form-check form-switch mb-2">
-            <input class="form-check-input" type="checkbox" id="bvMockGps">
-            <label class="form-check-label small" for="bvMockGps">Simulate fake location detected</label>
-          </div>
-          <div id="bvGpsStatus" class="alert alert-success py-2 px-3 small mb-0"></div>`;
 
-        byId("bvVisitSelect").onchange = (e) => { selectedVisitId = e.target.value; renderStep(); };
-        const updateGps = () => {
-          const mock = byId("bvMockGps").checked;
-          const dist = Number(byId("bvDistSlider").value);
-          const stBox = byId("bvGpsStatus");
-          byId("bvDistVal").textContent = school.hasGIS ? `${dist} m` : "No Pin";
-          if (mock) { stBox.className = "alert alert-danger py-2 px-3 small mb-0"; stBox.textContent = "Blocked: Fake location detected."; }
-          else if (!school.hasGIS) { stBox.className = "alert alert-warning py-2 px-3 small mb-0"; stBox.textContent = "Location pin missing — current coordinates will be logged."; }
-          else if (dist > radius) { stBox.className = "alert alert-danger py-2 px-3 small mb-0"; stBox.textContent = `Too far (${dist}m > ${radius}m allowed).`; }
-          else { stBox.className = "alert alert-success py-2 px-3 small mb-0"; stBox.textContent = `Verified inside school premises (${dist}m). Ready to proceed.`; }
-        };
-        byId("bvDistSlider").oninput = updateGps;
-        byId("bvMockGps").onchange = updateGps;
-        updateGps();
-
-        btnCheckIn.onclick = () => {
-          if (byId("bvMockGps").checked) { showToast("Blocked: Fake location detected.", "danger"); return; }
-          const dist = Number(byId("bvDistSlider").value);
-          if (school.hasGIS && dist > radius) { showToast("Too far from school campus to check in.", "danger"); return; }
-          checkInInfo = {
-            distM: school.hasGIS ? dist : 0,
-            lat: school.lat ? +(school.lat + 0.0001).toFixed(4) : 27.3380,
-            lng: school.lng ? +(school.lng + 0.0001).toFixed(4) : 88.6130,
-            time: nowLabel()
-          };
-          step = 2;
-          renderStep();
-        };
-      } else {
-        const defs = DATA.TRAFFIC_LIGHT_DEFS || [];
-        const colorMap = {
-          green:  { bg: "#ecfdf3", border: "#16a34a", dot: "#16a34a", text: "#14532d" },
-          yellow: { bg: "#fffbeb", border: "#d97706", dot: "#f59e0b", text: "#78350f" },
-          red:    { bg: "#fef2f2", border: "#dc2626", dot: "#dc2626", text: "#7f1d1d" }
-        };
-        const defTL = visit.trafficLight || "yellow";
-        body.innerHTML = `
-          <div class="alert alert-success py-2 px-3 small mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <span><i class="bi bi-check-circle-fill me-1"></i>Checked in at <strong>${esc(school.name)}</strong> (${esc(checkInInfo.distM)}m · ${esc(checkInInfo.time)})</span>
+          <div class="p-3 rounded-2 border bg-white">
+            <h3 class="h6 fw-bold mb-2"><i class="bi bi-geo-alt-fill text-primary me-1"></i>On-Campus Geo-Fence Check-In (Block Officer)</h3>
+            <div class="mb-2">
+              <label for="bvDistSlider" class="form-label small d-flex justify-content-between"><span>Distance from School Campus</span><strong id="bvDistVal">${school.hasGIS ? "35 m" : "No Pin"}</strong></label>
+              <input type="range" class="form-range" id="bvDistSlider" min="10" max="600" step="5" value="35" ${school.hasGIS ? "" : "disabled"}>
+            </div>
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="bvMockGps">
+              <label class="form-check-label small" for="bvMockGps">Simulate fake location detected</label>
+            </div>
+            <div id="bvGpsStatus" class="alert alert-success py-2 px-3 small mb-3"></div>
+            <button type="button" class="btn btn-primary" id="btnBvPageCheckIn"><i class="bi bi-geo-alt-fill me-1"></i>Check In &amp; Open Validation Form</button>
+          </div>
+        </div>
+      </div>` : `
+      <form id="bvPageForm">
+        <div class="alert alert-success py-2 px-3 small mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <span><i class="bi bi-check-circle-fill me-1"></i>Checked in at <strong>${esc(school.name)}</strong> (${esc(d.checkInInfo.distM)}m · ${esc(d.checkInInfo.time)}) · Linked to CRCC Visit <strong>${esc(visit.id)}</strong></span>
+          <div class="d-flex align-items-center gap-2">
             <span>CRCC Rated: ${trafficBadge(visit.trafficLight)}</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="min-block-size:26px;font-size:.72rem;" id="btnBvChangeSchool">Change School</button>
           </div>
-          <div class="mb-3">
-            <label class="form-label fw-semibold small" for="bvVerdictSel">Data Validation Verdict (CRCC Survey Accuracy) <span class="text-danger">*</span></label>
-            <select id="bvVerdictSel" class="form-select" required>
-              <option value="Fully Verified / Accurate">Fully Verified / Accurate</option>
-              <option value="Partially Accurate (Minor Variance)">Partially Accurate (Minor Variance)</option>
-              <option value="Discrepancy Found (Needs Revision)">Discrepancy Found (Needs Revision)</option>
-            </select>
+        </div>
+
+        <!-- Card 1: Validate Open & Unverified Closed Actions (School & CRCC) -->
+        <div class="emmis-card mb-3">
+          <div class="emmis-card-header">
+            <h2 class="h6 fw-bold mb-0"><i class="bi bi-list-check text-primary me-1"></i>1. Verify School &amp; CRCC Actions (${valActs.length})</h2>
+            <span class="text-muted" style="font-size:.72rem;">Verify completed items on ground or re-open incomplete ones with a remark</span>
           </div>
-          <div class="mb-3">
+          <div class="p-3">
+            ${valActs.length ? `<div class="d-flex flex-column gap-2">
+              ${valActs.map((x) => {
+                const isClosed = x.status === "Closed";
+                const isVer = !!x.blockVerified;
+                return `<div class="p-2 p-md-3 rounded-2 border ${isVer ? "bg-primary bg-opacity-10 border-primary" : isClosed ? "bg-warning bg-opacity-10 border-warning" : "bg-white"} d-flex flex-wrap justify-content-between align-items-start gap-2">
+                  <div class="min-w-0 flex-grow-1">
+                    <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                      ${ownerRoleBadge(inferOwnerRole(x))}
+                      <span class="badge ${isClosed ? "text-bg-success" : x.status === "Overdue (ANTR)" ? "text-bg-danger" : "text-bg-warning text-dark"}" style="font-size:.66rem;">${esc(x.status)}</span>
+                      ${x.isMismatch ? `<span class="badge text-bg-warning text-dark" style="font-size:.64rem;">EMMIS Mismatch</span>` : ""}
+                      ${x.crcVerified ? `<span class="badge text-bg-success" style="font-size:.64rem;">CRCC Verified</span>` : ""}
+                      ${isVer ? `<span class="badge text-bg-primary" style="font-size:.64rem;"><i class="bi bi-patch-check-fill me-1"></i>Block Verified</span>` : ""}
+                      <span class="text-muted small" style="font-size:.72rem;">${esc(x.id)} · Due: ${esc(fmtDate(x.dueDate))}</span>
+                    </div>
+                    <div class="small fw-semibold text-dark">${esc(x.issue)}</div>
+                    ${x.atrRemarks ? `<div class="text-success small mt-1" style="font-size:.74rem;"><strong>ATR:</strong> ${esc(x.atrRemarks)}</div>` : ""}
+                    ${x.reopenRemark ? `<div class="text-danger small mt-1" style="font-size:.74rem;"><strong>Re-opened Remark:</strong> ${esc(x.reopenRemark)}</div>` : ""}
+                    ${x.atrProofDataUrl ? `<div class="mt-2 d-flex align-items-center gap-2"><img src="${x.atrProofDataUrl}" alt="ATR proof" style="width:52px;height:38px;object-fit:cover;border-radius:3px;border:1px solid #cbd5e1;"><span class="small text-muted">${esc(x.atrProofName || "Proof attached")}</span></div>` : (x.atrProofName ? `<div class="mt-1 small text-primary"><i class="bi bi-paperclip me-1"></i>${esc(x.atrProofName)}</div>` : "")}
+                  </div>
+                  <div class="d-flex flex-wrap gap-1 flex-shrink-0">
+                    <button type="button" class="btn btn-sm ${isVer ? "btn-primary" : "btn-outline-success"}" style="min-block-size:30px;font-size:.73rem;" data-bv-act-verify="${esc(x.id)}" ${isVer ? "disabled" : ""}><i class="bi bi-check2-circle me-1"></i>${isVer ? "Verified" : "Verify Done"}</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" style="min-block-size:30px;font-size:.73rem;" data-bv-act-reopen="${esc(x.id)}"><i class="bi bi-arrow-counterclockwise me-1"></i>${isClosed ? "Re-open" : "Keep Open / Remark"}</button>
+                  </div>
+                </div>`;
+              }).join("")}
+            </div>` : `<div class="small text-success"><i class="bi bi-check-circle-fill me-1"></i>No pending or unverified School/CRCC actions for this school.</div>`}
+          </div>
+        </div>
+
+        <!-- Card 2: Validation Verdict & Block Status Rating -->
+        <div class="emmis-card mb-3">
+          <div class="emmis-card-header"><h2 class="h6 fw-bold mb-0"><i class="bi bi-stoplights text-primary me-1"></i>2. Survey Validation Verdict &amp; Block Status Rating</h2></div>
+          <div class="p-3">
+            <div class="mb-3" style="max-width:440px;">
+              <label class="form-label fw-semibold small" for="bvVerdictSel">Data Validation Verdict (CRCC Survey Accuracy) <span class="text-danger">*</span></label>
+              <select id="bvVerdictSel" class="form-select" required>
+                ${["Fully Verified / Accurate", "Partially Accurate (Minor Variance)", "Discrepancy Found (Needs Revision)"].map((opt) => `<option value="${esc(opt)}" ${d.verdict === opt ? "selected" : ""}>${esc(opt)}</option>`).join("")}
+              </select>
+            </div>
             <label class="form-label fw-semibold small">Block Overall Status Classification (Green / Yellow / Red) <span class="text-danger">*</span></label>
-            <div class="row g-2 mb-2">
-              ${defs.map((d) => {
-                const c = colorMap[d.level];
-                const act = defTL === d.level;
+            <div class="row g-2 mb-3">
+              ${defs.map((df) => {
+                const c = colorMap[df.level];
+                const act = d.trafficLight === df.level;
                 return `<div class="col-12 col-md-4">
-                  <label class="tl-select-card w-100 h-100 p-2 rounded-2 border" data-bv-tl-card="${d.level}" style="cursor:pointer;border-color:${act ? c.border : "#d5dde8"} !important;border-width:${act ? "2px" : "1px"} !important;background:${act ? c.bg : "#fff"};display:block;">
+                  <label class="tl-select-card w-100 h-100 p-2 p-md-3 rounded-2 border" data-bv-tl-card="${df.level}" style="cursor:pointer;border-color:${act ? c.border : "#d5dde8"} !important;border-width:${act ? "2px" : "1px"} !important;background:${act ? c.bg : "#fff"};display:block;">
                     <div class="d-flex align-items-start gap-2">
-                      <input type="radio" class="form-check-input mt-1 flex-shrink-0" name="bvTrafficLight" value="${d.level}" ${act ? "checked" : ""} required>
+                      <input type="radio" class="form-check-input mt-1 flex-shrink-0" name="bvTrafficLight" value="${df.level}" ${act ? "checked" : ""} required>
                       <div>
-                        <div class="fw-bold small" style="color:${c.text};"><span style="width:9px;height:9px;border-radius:50%;background:${c.dot};display:inline-block;margin-right:4px;"></span>${esc(d.label)}</div>
-                        <div class="fw-semibold" style="font-size:.7rem;color:${c.text};">${esc(d.shortTitle)}</div>
-                        <div class="text-muted mt-1" style="font-size:.69rem;line-height:1.3;">${esc(d.description)}</div>
+                        <div class="fw-bold small" style="color:${c.text};"><span style="width:9px;height:9px;border-radius:50%;background:${c.dot};display:inline-block;margin-right:4px;"></span>${esc(df.label)} — ${esc(df.shortTitle)}</div>
+                        <div class="text-muted mt-1" style="font-size:.72rem;line-height:1.35;">${esc(df.description)}</div>
                       </div>
                     </div>
                   </label>
@@ -3557,180 +3627,201 @@
               }).join("")}
             </div>
             <label class="form-label small mb-1" for="bvTLRemark">Status Remark <span class="text-muted">(optional — reason for marking Green / Yellow / Red)</span></label>
-            <textarea id="bvTLRemark" class="form-control" rows="2" placeholder="Optional remark for the rating..."></textarea>
+            <textarea id="bvTLRemark" class="form-control" rows="2" placeholder="Optional remark for the rating...">${esc(d.trafficLightRemark)}</textarea>
           </div>
-          <div class="mb-3">
-            <label class="form-label fw-semibold small" for="bvFeedbackCrc">Feedback to CRCC (${esc(visit.officerName)}) <span class="text-danger">*</span></label>
-            <textarea id="bvFeedbackCrc" class="form-control" rows="2" required placeholder="Share constructive mentoring feedback or corrections visible to the CRCC..."></textarea>
-          </div>
-          <div class="mb-3">
-            <label class="form-label fw-semibold small" for="bvOverallFb">Overall Survey / School Feedback <span class="text-danger">*</span></label>
-            <textarea id="bvOverallFb" class="form-control" rows="2" required placeholder="Overall findings from your surprise visit..."></textarea>
-          </div>
-          ${(() => {
-            const valActs = state.atts.filter((x) => {
-              if (x.schoolCode !== school.code) return false;
-              const rk = inferOwnerRole(x);
-              if (rk !== "school" && rk !== "crc") return false;
-              return x.status !== "Closed" || !x.blockVerified;
-            });
-            if (!valActs.length) return "";
-            return `<div class="mb-3 p-2 rounded-2 border bg-light">
-              <div class="fw-semibold small text-dark mb-2"><i class="bi bi-list-check text-primary me-1"></i>Validate School &amp; CRCC Actions (${valActs.length})</div>
-              <div class="d-flex flex-column gap-2">
-                ${valActs.map((x) => `<div class="p-2 bg-white border rounded-1 d-flex flex-wrap justify-content-between align-items-start gap-2">
-                  <div class="min-w-0 flex-grow-1">
-                    <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
-                      ${ownerRoleBadge(inferOwnerRole(x))}
-                      <span class="badge ${x.status === "Closed" ? "text-bg-success" : x.status === "Overdue (ANTR)" ? "text-bg-danger" : "text-bg-warning text-dark"}" style="font-size:.64rem;">${esc(x.status)}</span>
-                      ${x.blockVerified ? `<span class="badge text-bg-primary" style="font-size:.63rem;">Block Verified</span>` : ""}
-                      <span class="text-muted" style="font-size:.7rem;">Due: ${esc(fmtDate(x.dueDate))}</span>
-                    </div>
-                    <div class="small fw-semibold">${esc(x.issue)}</div>
-                    ${x.atrRemarks ? `<div class="text-success" style="font-size:.71rem;">ATR: ${esc(x.atrRemarks)}</div>` : ""}
-                    ${x.atrProofDataUrl ? `<img src="${x.atrProofDataUrl}" alt="Proof" class="mt-1" style="width:44px;height:30px;object-fit:cover;border-radius:2px;border:1px solid #cbd5e1;">` : ""}
-                  </div>
-                  <div class="d-flex gap-1 flex-shrink-0">
-                    <button type="button" class="btn btn-sm ${x.blockVerified ? "btn-primary" : "btn-outline-success"}" style="min-block-size:26px;font-size:.7rem;" data-bv-act-verify="${esc(x.id)}" ${x.blockVerified ? "disabled" : ""}>Verify Done</button>
-                    <button type="button" class="btn btn-sm btn-outline-danger" style="min-block-size:26px;font-size:.7rem;" data-bv-act-reopen="${esc(x.id)}">Re-open</button>
-                  </div>
-                </div>`).join("")}
+        </div>
+
+        <!-- Card 3: Feedback & Optional Follow-Up ATT -->
+        <div class="emmis-card mb-3">
+          <div class="emmis-card-header"><h2 class="h6 fw-bold mb-0"><i class="bi bi-chat-left-quote text-primary me-1"></i>3. Feedback &amp; New Follow-Up Action</h2></div>
+          <div class="p-3">
+            <div class="row g-3 mb-3">
+              <div class="col-md-6">
+                <label class="form-label fw-semibold small" for="bvFeedbackCrc">Feedback to CRCC (${esc(visit.officerName)}) <span class="text-danger">*</span></label>
+                <textarea id="bvFeedbackCrc" class="form-control" rows="3" required placeholder="Constructive mentoring feedback visible to the CRCC...">${esc(d.feedbackToCrc)}</textarea>
               </div>
-            </div>`;
-          })()}
-          <div class="form-check border rounded-2 p-2 ps-5 bg-light">
-            <input class="form-check-input" type="checkbox" id="bvCreateAtt">
-            <label class="form-check-label small fw-semibold" for="bvCreateAtt">Also create a Follow-Up Action (ATT) from this Surprise Visit</label>
-            <div id="bvAttBox" class="mt-2 d-none">
-              <input type="text" class="form-control form-control-sm mb-2" id="bvAttIssue" placeholder="Issue description for ATT...">
-              <div class="row g-2">
-                <div class="col-7">
-                  <select id="bvAttRole" class="form-select form-select-sm" aria-label="Responsible role">
-                    ${(DATA.RESPONSIBLE_ROLES || []).map((r) => `<option value="${r.key}">${esc(r.label)}</option>`).join("")}
-                  </select>
-                </div>
-                <div class="col-5">
-                  <input type="date" class="form-control form-control-sm" id="bvAttDue" value="${addDays(TODAY, 14)}">
+              <div class="col-md-6">
+                <label class="form-label fw-semibold small" for="bvOverallFb">Overall Survey / School Feedback <span class="text-danger">*</span></label>
+                <textarea id="bvOverallFb" class="form-control" rows="3" required placeholder="Overall findings from your surprise visit...">${esc(d.overallFeedback)}</textarea>
+              </div>
+            </div>
+            <div class="form-check border rounded-2 p-2 ps-5 bg-light">
+              <input class="form-check-input" type="checkbox" id="bvCreateAtt" ${d.createAtt ? "checked" : ""}>
+              <label class="form-check-label small fw-semibold" for="bvCreateAtt">Also create a new Follow-Up Action (ATT) from this Surprise Visit</label>
+              <div id="bvAttBox" class="mt-2 ${d.createAtt ? "" : "d-none"}">
+                <input type="text" class="form-control form-control-sm mb-2" id="bvAttIssue" value="${esc(d.attIssue)}" placeholder="Issue description for ATT...">
+                <div class="row g-2">
+                  <div class="col-md-7">
+                    <select id="bvAttRole" class="form-select form-select-sm" aria-label="Responsible role">
+                      ${(DATA.RESPONSIBLE_ROLES || []).map((r) => `<option value="${r.key}" ${d.attRole === r.key ? "selected" : ""}>${esc(r.label)}</option>`).join("")}
+                    </select>
+                  </div>
+                  <div class="col-md-5">
+                    <input type="date" class="form-control form-control-sm" id="bvAttDue" value="${esc(d.attDue)}">
+                  </div>
                 </div>
               </div>
             </div>
-          </div>`;
+          </div>
+          <div class="survey-sticky-footer d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnBvCancelBottom"><i class="bi bi-arrow-left me-1"></i>Back</button>
+            <button type="submit" class="btn btn-sm btn-success"><i class="bi bi-check2-circle me-1"></i>Save Validation &amp; Feedback</button>
+          </div>
+        </div>
+      </form>`}`;
 
-        body.querySelectorAll('input[name="bvTrafficLight"]').forEach((r) => {
-          r.onchange = () => {
-            body.querySelectorAll("[data-bv-tl-card]").forEach((card) => {
-              const lv = card.dataset.bvTlCard;
-              const c = colorMap[lv];
-              const sel = lv === r.value;
-              card.style.borderColor = sel ? c.border : "#d5dde8";
-              card.style.borderWidth = sel ? "2px" : "1px";
-              card.style.background = sel ? c.bg : "#fff";
-            });
-          };
-        });
-        byId("bvCreateAtt").onchange = (e) => byId("bvAttBox").classList.toggle("d-none", !e.target.checked);
-        body.querySelectorAll("[data-bv-act-verify]").forEach((btn) => {
-          btn.onclick = () => {
-            const it = state.atts.find((x) => x.id === btn.dataset.bvActVerify);
-            if (!it) return;
-            it.status = "Closed";
-            it.blockVerified = true;
-            it.blockVerifiedDate = TODAY;
-            it.crcVerified = true;
-            it.reopenRemark = "";
-            saveState();
-            showToast(`${it.id} verified by Block Officer.`, "success");
-            renderStep();
-          };
-        });
-        body.querySelectorAll("[data-bv-act-reopen]").forEach((btn) => {
-          btn.onclick = () => {
-            const it = state.atts.find((x) => x.id === btn.dataset.bvActReopen);
-            if (!it) return;
-            const rem = window.prompt(`Enter remark for re-opening ${it.id}:`, it.reopenRemark || "");
-            if (rem === null || !rem.trim()) { if (rem !== null) showToast("Remark required to re-open.", "warning"); return; }
-            it.status = it.dueDate < TODAY ? "Overdue (ANTR)" : "Pending";
-            it.blockVerified = false;
-            it.crcVerified = false;
-            it.reopenRemark = rem.trim();
-            saveState();
-            showToast(`${it.id} re-opened with remark.`, "warning");
-            renderStep();
-          };
-        });
-      }
-    };
+    byId("btnBvPageBackList").onclick = () => navigate("validations");
+    byId("btnBvViewCrcSurvey").onclick = () => { state.activeVisitId = visit.id; state.activeWizardStep = 0; navigate("survey"); };
 
-    btnBack.onclick = () => { step = 1; renderStep(); };
-
-    byId("blockValidationForm").onsubmit = (e) => {
-      e.preventDefault();
-      if (step !== 2 || !checkInInfo) return;
-      const visit = getVisit(selectedVisitId);
-      const school = getSchool(visit.schoolCode);
-      const tlRadio = body.querySelector('input[name="bvTrafficLight"]:checked');
-      const blockTL = tlRadio ? tlRadio.value : "yellow";
-      const bvId = "BV-2627-" + Math.floor(100 + Math.random() * 899);
-      const verdict = byId("bvVerdictSel").value;
-      const tlRem = byId("bvTLRemark").value.trim();
-      const fbCrc = byId("bvFeedbackCrc").value.trim();
-      const overallFb = byId("bvOverallFb").value.trim();
-
-      state.blockValidations.unshift({
-        id: bvId,
-        session: state.selectedYear,
-        crcVisitId: visit.id,
-        schoolCode: school.code,
-        blockId: school.blockId,
-        officerName: state.session.displayName,
-        visitDate: TODAY,
-        checkInTime: checkInInfo.time,
-        checkInLat: checkInInfo.lat,
-        checkInLng: checkInInfo.lng,
-        checkInDistanceM: checkInInfo.distM,
-        crcOfficerName: visit.officerName,
-        crcTrafficLight: visit.trafficLight || "yellow",
-        validationStatus: verdict,
-        trafficLight: blockTL,
-        trafficLightRemark: tlRem,
-        feedbackToCrc: fbCrc,
-        overallFeedback: overallFb,
-        createdAt: nowLabel()
+    if (d.step === 1) {
+      byId("bvVisitSelect").onchange = (e) => {
+        d.selectedVisitId = e.target.value;
+        d.trafficLight = getVisit(d.selectedVisitId)?.trafficLight || "yellow";
+        renderBlockValidationPage(root);
+      };
+      const updateGps = () => {
+        const mock = byId("bvMockGps").checked;
+        const dist = Number(byId("bvDistSlider").value);
+        const stBox = byId("bvGpsStatus");
+        byId("bvDistVal").textContent = school.hasGIS ? `${dist} m` : "No Pin";
+        if (mock) { stBox.className = "alert alert-danger py-2 px-3 small mb-3"; stBox.textContent = "Blocked: Fake location detected."; }
+        else if (!school.hasGIS) { stBox.className = "alert alert-warning py-2 px-3 small mb-3"; stBox.textContent = "Location pin missing — current coordinates will be logged."; }
+        else if (dist > radius) { stBox.className = "alert alert-danger py-2 px-3 small mb-3"; stBox.textContent = `Too far (${dist}m > ${radius}m allowed).`; }
+        else { stBox.className = "alert alert-success py-2 px-3 small mb-3"; stBox.textContent = `Verified inside school premises (${dist}m). Ready to proceed.`; }
+      };
+      byId("bvDistSlider").oninput = updateGps;
+      byId("bvMockGps").onchange = updateGps;
+      updateGps();
+      byId("btnBvPageCheckIn").onclick = () => {
+        if (byId("bvMockGps").checked) { showToast("Blocked: Fake location detected.", "danger"); return; }
+        const dist = Number(byId("bvDistSlider").value);
+        if (school.hasGIS && dist > radius) { showToast("Too far from school campus to check in.", "danger"); return; }
+        d.checkInInfo = {
+          distM: school.hasGIS ? dist : 0,
+          lat: school.lat ? +(school.lat + 0.0001).toFixed(4) : 27.3380,
+          lng: school.lng ? +(school.lng + 0.0001).toFixed(4) : 88.6130,
+          time: nowLabel()
+        };
+        d.step = 2;
+        renderBlockValidationPage(root);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      };
+    } else {
+      const syncDraft = () => {
+        d.verdict = byId("bvVerdictSel").value;
+        d.trafficLightRemark = byId("bvTLRemark").value;
+        d.feedbackToCrc = byId("bvFeedbackCrc").value;
+        d.overallFeedback = byId("bvOverallFb").value;
+        d.createAtt = byId("bvCreateAtt").checked;
+        d.attIssue = byId("bvAttIssue")?.value || "";
+        d.attRole = byId("bvAttRole")?.value || "school";
+        d.attDue = byId("bvAttDue")?.value || addDays(TODAY, 14);
+      };
+      byId("btnBvChangeSchool").onclick = () => { d.step = 1; renderBlockValidationPage(root); };
+      byId("btnBvCancelBottom").onclick = () => { d.step = 1; renderBlockValidationPage(root); };
+      byId("bvVerdictSel").onchange = syncDraft;
+      byId("bvTLRemark").oninput = syncDraft;
+      byId("bvFeedbackCrc").oninput = syncDraft;
+      byId("bvOverallFb").oninput = syncDraft;
+      byId("bvCreateAtt").onchange = (e) => { syncDraft(); byId("bvAttBox").classList.toggle("d-none", !e.target.checked); };
+      root.querySelectorAll('input[name="bvTrafficLight"]').forEach((r) => {
+        r.onchange = () => {
+          d.trafficLight = r.value;
+          root.querySelectorAll("[data-bv-tl-card]").forEach((card) => {
+            const lv = card.dataset.bvTlCard;
+            const c = colorMap[lv];
+            const sel = lv === r.value;
+            card.style.borderColor = sel ? c.border : "#d5dde8";
+            card.style.borderWidth = sel ? "2px" : "1px";
+            card.style.background = sel ? c.bg : "#fff";
+          });
+        };
+      });
+      root.querySelectorAll("[data-bv-act-verify]").forEach((btn) => {
+        btn.onclick = () => {
+          syncDraft();
+          const it = state.atts.find((x) => x.id === btn.dataset.bvActVerify);
+          if (!it) return;
+          it.status = "Closed";
+          it.blockVerified = true;
+          it.blockVerifiedDate = TODAY;
+          it.crcVerified = true;
+          it.reopenRemark = "";
+          saveState();
+          showToast(`${it.id} verified by Block Officer.`, "success");
+          renderBlockValidationPage(root);
+        };
+      });
+      root.querySelectorAll("[data-bv-act-reopen]").forEach((btn) => {
+        btn.onclick = () => {
+          syncDraft();
+          const it = state.atts.find((x) => x.id === btn.dataset.bvActReopen);
+          if (!it) return;
+          const rem = window.prompt(`Enter remark for keeping open / re-opening ${it.id}:`, it.reopenRemark || "");
+          if (rem === null || !rem.trim()) { if (rem !== null) showToast("Remark required to re-open.", "warning"); return; }
+          it.status = it.dueDate < TODAY ? "Overdue (ANTR)" : "Pending";
+          it.blockVerified = false;
+          it.crcVerified = false;
+          it.reopenRemark = rem.trim();
+          saveState();
+          showToast(`${it.id} re-opened with remark.`, "warning");
+          renderBlockValidationPage(root);
+        };
       });
 
-      if (byId("bvCreateAtt").checked) {
-        const issueTxt = byId("bvAttIssue").value.trim() || overallFb;
-        const rKey = byId("bvAttRole")?.value || "school";
-        state.atts.unshift({
-          id: "ATT-2627-" + Math.floor(400 + Math.random() * 599),
+      byId("bvPageForm").onsubmit = (e) => {
+        e.preventDefault();
+        syncDraft();
+        const bvId = "BV-2627-" + Math.floor(100 + Math.random() * 899);
+        state.blockValidations.unshift({
+          id: bvId,
           session: state.selectedYear,
-          visitId: visit.id,
+          crcVisitId: visit.id,
           schoolCode: school.code,
-          category: "Block Surprise Visit",
-          severity: blockTL === "red" ? "Red" : blockTL === "yellow" ? "Yellow" : "Green",
-          type: "Ground Finding",
-          issue: `[Block Validation ${bvId}] ${issueTxt}`,
-          recommendedAction: fbCrc || "Address findings verified during Block surprise visit.",
-          ownerRole: rKey,
-          owner: formatOwnerLabelForRole(rKey, school),
-          dueDate: byId("bvAttDue").value || addDays(TODAY, 14),
-          status: "Pending",
-          atrRemarks: "",
-          escalated: blockTL === "red",
-          isMismatch: false
+          blockId: school.blockId,
+          officerName: state.session.displayName,
+          visitDate: TODAY,
+          checkInTime: d.checkInInfo.time,
+          checkInLat: d.checkInInfo.lat,
+          checkInLng: d.checkInInfo.lng,
+          checkInDistanceM: d.checkInInfo.distM,
+          crcOfficerName: visit.officerName,
+          crcTrafficLight: visit.trafficLight || "yellow",
+          validationStatus: d.verdict,
+          trafficLight: d.trafficLight,
+          trafficLightRemark: d.trafficLightRemark.trim(),
+          feedbackToCrc: d.feedbackToCrc.trim(),
+          overallFeedback: d.overallFeedback.trim(),
+          createdAt: nowLabel()
         });
-      }
-
-      logAudit(`Block validated ${visit.id} (${school.name}) — ${verdict}, ${blockTL.toUpperCase()}`);
-      saveState();
-      modal.hide();
-      showToast(`Surprise visit & validation saved (${bvId}). Feedback is now visible to CRCC.`, "success");
-      renderNav();
-      renderView();
-    };
-
-    renderStep();
-    modal.show();
+        if (d.createAtt) {
+          const issueTxt = d.attIssue.trim() || d.overallFeedback.trim();
+          state.atts.unshift({
+            id: "ATT-2627-" + Math.floor(400 + Math.random() * 599),
+            session: state.selectedYear,
+            visitId: visit.id,
+            schoolCode: school.code,
+            category: "Block Surprise Visit",
+            severity: d.trafficLight === "red" ? "Red" : d.trafficLight === "yellow" ? "Yellow" : "Green",
+            type: "Ground Finding",
+            issue: `[Block Validation ${bvId}] ${issueTxt}`,
+            recommendedAction: d.feedbackToCrc.trim() || "Address findings verified during Block surprise visit.",
+            ownerRole: d.attRole,
+            owner: formatOwnerLabelForRole(d.attRole, school),
+            dueDate: d.attDue || addDays(TODAY, 14),
+            status: "Pending",
+            atrRemarks: "",
+            escalated: d.trafficLight === "red",
+            isMismatch: false
+          });
+        }
+        state._bvDraft = null;
+        logAudit(`Block validated ${visit.id} (${school.name}) — ${d.verdict}, ${d.trafficLight.toUpperCase()}`);
+        saveState();
+        showToast(`Surprise visit & validation saved (${bvId}). Feedback is now visible to CRCC.`, "success");
+        navigate("validations");
+      };
+    }
   }
 
   // --------------------------------------------------------------------------
