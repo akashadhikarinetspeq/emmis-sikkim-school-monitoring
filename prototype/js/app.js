@@ -11,7 +11,7 @@
   const STORAGE_KEY = "emmis_smm_prototype_v9";
   const URL_PARAMS = new URLSearchParams(window.location.search);
   const IS_EMBEDDED = URL_PARAMS.get("embedded") === "1";
-  const EMBEDDED_URL = "index.html?embedded=1&v=20261223a";
+  const EMBEDDED_URL = "index.html?embedded=1&v=20261223c";
   const TODAY = DATA.TODAY_STR || "2026-12-22"; // Simulated "today" matching seed visits
 
   const DEVICE_DIMS = {
@@ -1586,7 +1586,9 @@
     const a = visit.answers || (visit.answers = {});
     const isSubmitted = visit.status === "Submitted";
     const isFutureVisit = visit.scheduledDate > TODAY && visit.status === "Scheduled";
-    const readOnly = isSubmitted || isFutureVisit || isArchiveYear() || (!can("visits", "edit") && !can("visits", "create"));
+    // Strictly CRCC-only for conducting/editing surveys; all other roles view-only!
+    const isCrcRole = state.session && state.session.role === "crc";
+    const readOnly = !isCrcRole || isSubmitted || isFutureVisit || isArchiveYear() || (!can("visits", "edit") && !can("visits", "create"));
     const tlLive = computeTrafficLight(visit, school);
     const pendingItems = SURVEY.getSubmitBlockers(visit);
     const isFirstStep = state.activeWizardStep === 0;
@@ -1680,7 +1682,7 @@
           <div class="small text-muted">${readOnly ? "" : "Draft saved automatically"}</div>
           <div class="d-flex flex-wrap gap-2">
             ${!isFirstStep ? `<button type="button" class="btn btn-sm btn-outline-secondary" id="btnPrevStep"><i class="bi bi-arrow-left me-1"></i> Previous</button>` : ""}
-            ${!readOnly ? `<button type="button" class="btn btn-sm btn-outline-success" id="btnOpenCamFromWizard"><i class="bi bi-camera me-1"></i> Photo</button>` : ""}
+            ${!readOnly ? `<button type="button" class="btn btn-sm btn-outline-success" id="btnOpenCamFromWizard"><i class="bi bi-plus-lg me-1"></i><i class="bi bi-camera me-1"></i> Photo</button>` : ""}
             ${!isLastStep
               ? `<button type="button" class="btn btn-sm btn-primary" id="btnNextStep">${nextLabel} <i class="bi bi-arrow-right ms-1"></i></button>`
               : (!readOnly ? `<button type="button" class="btn btn-sm btn-success" id="btnSubmitSurvey"><i class="bi bi-send-check me-1"></i> Submit Report</button>` : "")}
@@ -1699,8 +1701,35 @@
       obsStrip.addEventListener("scroll", () => { state.obsSubScrollLeft = obsStrip.scrollLeft; }, { passive: true });
     }
 
+    // Auto-grow every textarea to fit its content cleanly
+    const autoGrowEl = (el) => {
+      el.style.height = "auto";
+      el.style.height = `${Math.max(36, el.scrollHeight + 2)}px`;
+    };
+    root.querySelectorAll("textarea.auto-grow").forEach((ta) => {
+      autoGrowEl(ta);
+      ta.addEventListener("input", () => autoGrowEl(ta));
+    });
+
+    // If triggered by Next / Prev / Jump, scroll form to top & center active pill(s)
+    if (state._focusActivePill) {
+      state._focusActivePill = false;
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      requestAnimationFrame(() => {
+        const activeMain = strip ? strip.querySelector(".step-pill.active") : null;
+        if (activeMain) activeMain.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+        const activeSub = obsStrip ? obsStrip.querySelector(".obs-subtab.active") : null;
+        if (activeSub) activeSub.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+      });
+    }
+
+    const goNavStep = () => { state._focusActivePill = true; saveState(); renderSurvey(root); };
+
     byId("btnPrintFilled").onclick = () => printOfficialForm(visit, school, "filled");
     byId("btnPrintBlank").onclick = () => printOfficialForm(visit, school, "blank");
+
+    const openPrevBtn = byId("btnOpenWebPreview");
+    if (openPrevBtn) openPrevBtn.onclick = () => openFormPreviewModal(visit, school, tlLive, pendingItems);
 
     byId("surveyVisitPicker").onchange = (e) => {
       state.activeVisitId = e.target.value;
@@ -1729,8 +1758,17 @@
       b.onclick = () => {
         state.activeWizardStep = Number(b.dataset.jumpStep);
         if (b.dataset.jumpObs) state.activeObsSub = b.dataset.jumpObs;
+        goNavStep();
+      };
+    });
+
+    // Optional Remark toggle button per question (Sec 7–11)
+    root.querySelectorAll("[data-toggle-rem]").forEach((btn) => {
+      btn.onclick = () => {
+        state.openRemarks = state.openRemarks || {};
+        const fk = btn.dataset.toggleRem;
+        state.openRemarks[fk] = !state.openRemarks[fk];
         renderSurvey(root);
-        window.scrollTo({ top: 0, behavior: "smooth" });
       };
     });
 
@@ -1739,63 +1777,65 @@
     if (prevBtn) prevBtn.onclick = () => {
       if (state.activeWizardStep === OBS_STEP_IDX) {
         const subIdx = OBS_KEYS.indexOf(state.activeObsSub || "A");
-        if (subIdx > 0) {
-          state.activeObsSub = OBS_KEYS[subIdx - 1];
-          saveState(); renderSurvey(root); return;
-        }
-        state.activeWizardStep = OBS_STEP_IDX - 1;
-        saveState(); renderSurvey(root); return;
+        if (subIdx > 0) { state.activeObsSub = OBS_KEYS[subIdx - 1]; goNavStep(); return; }
+        state.activeWizardStep = OBS_STEP_IDX - 1; goNavStep(); return;
       }
       if (state.activeWizardStep === OBS_STEP_IDX + 1) {
         state.activeWizardStep = OBS_STEP_IDX;
         state.activeObsSub = OBS_KEYS[OBS_KEYS.length - 1];
-        saveState(); renderSurvey(root); return;
+        goNavStep(); return;
       }
-      if (state.activeWizardStep > 0) {
-        state.activeWizardStep--;
-        saveState(); renderSurvey(root);
-      }
+      if (state.activeWizardStep > 0) { state.activeWizardStep--; goNavStep(); }
     };
 
     const nextBtn = byId("btnNextStep");
     if (nextBtn) nextBtn.onclick = () => {
       if (state.activeWizardStep === OBS_STEP_IDX) {
         const subIdx = OBS_KEYS.indexOf(state.activeObsSub || "A");
-        if (subIdx < OBS_KEYS.length - 1) {
-          state.activeObsSub = OBS_KEYS[subIdx + 1];
-          saveState(); renderSurvey(root); return;
-        }
-        state.activeWizardStep = OBS_STEP_IDX + 1;
-        saveState(); renderSurvey(root); return;
+        if (subIdx < OBS_KEYS.length - 1) { state.activeObsSub = OBS_KEYS[subIdx + 1]; goNavStep(); return; }
+        state.activeWizardStep = OBS_STEP_IDX + 1; goNavStep(); return;
       }
       if (state.activeWizardStep === OBS_STEP_IDX - 1) {
         state.activeWizardStep = OBS_STEP_IDX;
         state.activeObsSub = OBS_KEYS[0];
-        saveState(); renderSurvey(root); return;
+        goNavStep(); return;
       }
-      if (state.activeWizardStep < WIZARD_STEPS.length - 1) {
-        state.activeWizardStep++;
-        saveState(); renderSurvey(root);
-      }
+      if (state.activeWizardStep < WIZARD_STEPS.length - 1) { state.activeWizardStep++; goNavStep(); }
     };
 
     const camBtn = byId("btnOpenCamFromWizard"); if (camBtn) camBtn.onclick = () => openCameraModal(visit);
     root.querySelectorAll("[data-take-photo-cat]").forEach((btn) => {
       btn.onclick = () => openCameraModal(visit, btn.dataset.takePhotoCat);
     });
-    const subBtn = byId("btnSubmitSurvey"); if (subBtn) subBtn.onclick = () => handleSurveySubmit(visit, school, tlLive, pendingItems);
+    const subBtn = byId("btnSubmitSurvey");
+    if (subBtn) subBtn.onclick = () => {
+      if (pendingItems.length > 0) { showToast(pendingItems[0].text, "danger"); return; }
+      openFormPreviewModal(visit, school, tlLive, pendingItems);
+    };
     const ciBtn = byId("btnTriggerCheckIn"); if (ciBtn) ciBtn.onclick = () => openCheckInModal(visit.id);
 
     root.querySelectorAll("[data-field]").forEach((el) => {
       const handler = () => {
         const fk = el.dataset.field;
-        visit.answers[fk] = el.type === "number" && el.value !== "" ? Number(el.value) : el.value;
+        let val = el.type === "number" && el.value !== "" ? Number(el.value) : el.value;
+        // Enforce attendance <= row Total when data-max-total is present
+        if (el.dataset.maxTotal !== undefined && val !== "" && Number(val) > Number(el.dataset.maxTotal)) {
+          showToast(`Attendance on day of visit cannot exceed total (${el.dataset.maxTotal}).`, "danger");
+        }
+        visit.answers[fk] = val;
         syncComputedTotals(visit, fk);
         if (!visit.status.startsWith("Draft") && !isSubmitted) visit.status = "Draft (In Progress)";
         visit.trafficLight = computeTrafficLight(visit, school).level;
         saveState();
         if (el.dataset.liveRefresh === "1") renderSurvey(root);
-        else refreshWizardPillColors(visit);
+        else {
+          // If this was a remark field and user typed text, hide its toggle button immediately!
+          if (el.dataset.remParent) {
+            const toggleBtn = root.querySelector(`[data-toggle-rem="${el.dataset.remParent}"]`);
+            if (toggleBtn && String(el.value || "").trim() !== "") toggleBtn.remove();
+          }
+          refreshWizardPillColors(visit);
+        }
       };
       el.addEventListener("change", handler);
       if (el.tagName === "TEXTAREA" || el.type === "text") el.addEventListener("blur", handler);
@@ -1814,7 +1854,7 @@
     });
 
     root.querySelectorAll("[data-row-key]").forEach((el) => {
-      el.addEventListener("change", () => {
+      const saveRowCell = () => {
         const k = el.dataset.rowKey;
         const idx = Number(el.dataset.rowIdx);
         const col = el.dataset.rowCol;
@@ -1824,7 +1864,9 @@
         if (!visit.status.startsWith("Draft") && !isSubmitted) visit.status = "Draft (In Progress)";
         saveState();
         refreshWizardPillColors(visit);
-      });
+      };
+      el.addEventListener("change", saveRowCell);
+      if (el.tagName === "TEXTAREA" || el.type === "text") el.addEventListener("blur", saveRowCell);
     });
 
     root.querySelectorAll("[data-del-row]").forEach((btn) => {
@@ -1854,6 +1896,40 @@
         saveState();
       });
     });
+
+    const downloadSinglePhoto = (ph) => {
+      if (!ph) return;
+      const safeName = `${school.udise}_${ph.section}`.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "");
+      let href = ph.dataUrl;
+      if (!href) {
+        // Build geo-tagged image on the fly for older sample photos without dataUrl
+        href = buildGeoTaggedPhotoDataUrl({
+          school, category: ph.section, caption: ph.caption || ph.section,
+          lat: ph.lat, lng: ph.lng, distM: ph.distM ?? 45, acc: ph.acc || "±8m",
+          capturedAt: ph.time, accentColor: ph.color || "#346cb0"
+        });
+      }
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = `${safeName}_${ph.id}.jpg`;
+      a.click();
+    };
+
+    root.querySelectorAll("[data-dl-photo]").forEach((b) => {
+      b.onclick = () => {
+        const ph = (visit.photos || []).find((p) => p.id === b.dataset.dlPhoto);
+        downloadSinglePhoto(ph);
+        showToast("Geo-tagged photo downloaded.", "success");
+      };
+    });
+
+    const dlAllBtn = byId("btnDownloadAllPhotos");
+    if (dlAllBtn) dlAllBtn.onclick = () => {
+      const photos = visit.photos || [];
+      if (!photos.length) return;
+      photos.forEach((ph, idx) => setTimeout(() => downloadSinglePhoto(ph), idx * 250));
+      showToast(`Downloading ${photos.length} geo-tagged photo(s)...`, "success");
+    };
 
     root.querySelectorAll("[data-del-photo]").forEach((b) => {
       b.onclick = () => {
@@ -1900,16 +1976,55 @@
     }
   }
 
+  function openFormPreviewModal(visit, school, tlLive, blockers) {
+    const SURVEY = getSurvey();
+    if (!SURVEY) { showToast("Please hard-refresh the page.", "warning"); return; }
+    byId("formPreviewBody").innerHTML = SURVEY.renderOfficialPrintHtml({ visit, school, mode: "filled", data: DATA, fmtDate, getDistrict, getBlock, getCRC });
+    const prevModal = bootstrap.Modal.getOrCreateInstance(byId("formPreviewModal"));
+    byId("btnPreviewPrint").onclick = () => printOfficialForm(visit, school, "filled");
+
+    const procBtn = byId("btnPreviewProceedSubmit");
+    const isSubmitted = visit.status === "Submitted";
+    procBtn.classList.toggle("d-none", isSubmitted || isArchiveYear() || (!can("visits", "edit") && !can("visits", "create")));
+    procBtn.onclick = () => {
+      if (blockers.length > 0) {
+        showToast(blockers[0].text, "danger");
+        return;
+      }
+      prevModal.hide();
+      openConfirmSubmitModal(visit, school, tlLive, blockers);
+    };
+    prevModal.show();
+  }
+
+  function openConfirmSubmitModal(visit, school, tlLive, blockers) {
+    byId("confirmSubmitSchool").textContent = `${school.name} (${fmtDate(visit.scheduledDate)})`;
+    const chk = byId("chkConfirmPreviewed");
+    const okBtn = byId("btnConfirmSubmitOk");
+    chk.checked = false;
+    okBtn.disabled = true;
+    chk.onchange = () => { okBtn.disabled = !chk.checked; };
+    const modal = bootstrap.Modal.getOrCreateInstance(byId("confirmSubmitModal"));
+    okBtn.onclick = () => {
+      if (!chk.checked) return;
+      modal.hide();
+      handleSurveySubmit(visit, school, tlLive, blockers);
+    };
+    modal.show();
+  }
+
   function handleSurveySubmit(visit, school, tlLive, blockers) {
     if (blockers.length > 0) { showToast(blockers[0].text, "danger"); return; }
     visit.status = "Submitted"; visit.trafficLight = tlLive.level;
     const a = visit.answers || {}; let autoCreated = 0;
+    const st = getSurvey()?.calcStaffTotals(a);
+    const totalTeachers = st?.hasAny ? st.total : Number(a.teachersActual);
     if (Number(a.fireExtinguishersActual) < school.emmis.fireExtinguishers && !state.atts.some((x) => x.visitId === visit.id && x.mismatchField === "Fire Extinguishers")) {
       state.atts.unshift({ id: "ATT-2627-" + Math.floor(200 + Math.random() * 799), session: visit.session, visitId: visit.id, schoolCode: school.code, category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert", isMismatch: true, mismatchField: "Fire Extinguishers", emmisVal: school.emmis.fireExtinguishers, groundVal: Number(a.fireExtinguishersActual), issue: `Fire extinguishers: EMMIS shows ${school.emmis.fireExtinguishers}, functional count is ${a.fireExtinguishersActual}.`, recommendedAction: "Refill/replace expired extinguishers and verify inventory.", owner: `School Admin (${school.hoi})`, dueDate: "2027-01-15", status: "Pending", atrRemarks: "", escalated: false });
       autoCreated++;
     }
-    if (Number(a.teachersActual) !== school.emmis.teachers && !state.atts.some((x) => x.visitId === visit.id && x.mismatchField === "Teaching Staff")) {
-      state.atts.unshift({ id: "ATT-2627-" + Math.floor(200 + Math.random() * 799), session: visit.session, visitId: visit.id, schoolCode: school.code, category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert", isMismatch: true, mismatchField: "Teaching Staff", emmisVal: school.emmis.teachers, groundVal: Number(a.teachersActual), issue: `Teaching staff mismatch: EMMIS shows ${school.emmis.teachers}, actual count is ${a.teachersActual}.`, recommendedAction: "Update employee records in EMMIS.", owner: "School Operator / Block Office", dueDate: "2027-01-12", status: "Pending", atrRemarks: "", escalated: false });
+    if (isFinite(totalTeachers) && totalTeachers !== school.emmis.teachers && !state.atts.some((x) => x.visitId === visit.id && x.mismatchField === "Teaching Staff")) {
+      state.atts.unshift({ id: "ATT-2627-" + Math.floor(200 + Math.random() * 799), session: visit.session, visitId: visit.id, schoolCode: school.code, category: "EMMIS Data Mismatch", severity: "Yellow", type: "EMMIS Mismatch Alert", isMismatch: true, mismatchField: "Teaching Staff", emmisVal: school.emmis.teachers, groundVal: totalTeachers, issue: `Teaching staff mismatch: EMMIS shows ${school.emmis.teachers}, actual count is ${totalTeachers}.`, recommendedAction: "Update employee records in EMMIS.", owner: "School Operator / Block Office", dueDate: "2027-01-12", status: "Pending", atrRemarks: "", escalated: false });
       autoCreated++;
     }
     logAudit(`Submitted ${visit.id} for ${school.name} (${tlLive.level.toUpperCase()})`);

@@ -1183,6 +1183,96 @@ body.is-embedded .hide-when-embedded {
   }
 }
 
+/* Auto-growing textareas & optional collapsible remarks */
+textarea.auto-grow {
+  overflow-y: hidden;
+  resize: vertical;
+  min-height: 36px;
+  line-height: 1.4;
+}
+
+.remark-toggle-btn {
+  border: 0;
+  background: transparent;
+  color: var(--emmis-link-blue);
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 0.1rem 0;
+  min-block-size: 22px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+}
+.remark-toggle-btn:hover {
+  text-decoration: underline;
+}
+
+.pdf-q-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 0.4rem 0.75rem;
+  align-items: start;
+  padding: 0.48rem 0;
+  border-bottom: 1px solid #edf0f5;
+}
+.pdf-q-row:last-child {
+  border-bottom: 0;
+}
+.pdf-q-row.pdf-q-full {
+  grid-template-columns: 1fr;
+}
+.pdf-q-remark-wrap {
+  grid-column: 1 / -1;
+}
+@media (max-width: 767.98px) {
+  .pdf-q-row {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+    padding: 0.6rem 0;
+  }
+}
+
+/* Walkthrough panel on Check-In screen */
+.walkthrough-box {
+  background: #f5f8fd;
+  border: 1px solid #d5e2f5;
+  border-left: 4px solid var(--emmis-table-head);
+  border-radius: 3px;
+  padding: 0.85rem 1rem;
+}
+
+/* Web Preview Modal (Official Print View on screen before submit) */
+.web-preview-sheets .pf-page {
+  background: #fff;
+  color: #000;
+  font-family: "Times New Roman", Times, Georgia, serif;
+  font-size: 9.2pt;
+  line-height: 1.32;
+  padding: 18px 22px;
+  margin: 0 auto 14px;
+  max-width: 820px;
+  border: 1px solid #c5cdd8;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  overflow-x: auto;
+}
+.web-preview-sheets .pf-title-center { text-align: center; font-weight: 700; font-size: 12pt; margin-bottom: 6pt; text-transform: uppercase; }
+.web-preview-sheets .pf-subtitle-center { text-align: center; font-weight: 700; font-size: 10.5pt; margin-bottom: 8pt; }
+.web-preview-sheets .pf-sec-head { font-weight: 700; font-size: 9.8pt; margin: 8pt 0 4pt; }
+.web-preview-sheets .pf-table { width: 100%; border-collapse: collapse; margin-bottom: 6pt; font-size: 8.6pt; }
+.web-preview-sheets .pf-table th, .web-preview-sheets .pf-table td { border: 1px solid #000; padding: 3pt 4.5pt; vertical-align: top; text-align: left; }
+.web-preview-sheets .pf-table th { background: #efefef; font-weight: 700; }
+.web-preview-sheets .pf-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 3pt 14pt; margin-bottom: 5pt; }
+.web-preview-sheets .pf-line-field { margin-bottom: 4pt; }
+.web-preview-sheets .pf-blank { display: inline-block; min-width: 90px; border-bottom: 1px solid #333; height: 10pt; vertical-align: bottom; }
+.web-preview-sheets .pf-val { font-weight: 700; border-bottom: 1px dotted #555; padding: 0 3pt; }
+.web-preview-sheets .pf-box-text { border: 1px solid #000; min-height: 28pt; padding: 4pt 6pt; margin-bottom: 6pt; white-space: pre-wrap; }
+.web-preview-sheets .pf-check { display: inline-block; margin-right: 10pt; white-space: nowrap; }
+.web-preview-sheets .pf-sig-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20pt; margin-top: 26pt; text-align: center; }
+.web-preview-sheets .pf-sig-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 30pt; margin-top: 26pt; text-align: center; }
+.web-preview-sheets .pf-sig-line { border-top: 1px solid #000; padding-top: 3pt; font-weight: 700; }
+.web-preview-sheets .pf-note-muted { font-size: 8pt; color: #333; font-style: italic; }
+
 .prefill-box {
   background: #f5f8fd;
   border: 1px dashed #9ab7db;

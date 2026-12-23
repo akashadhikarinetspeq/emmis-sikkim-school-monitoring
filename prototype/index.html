@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  <link href="css/emmis-smm.css?v=20261223a" rel="stylesheet">
+  <link href="css/emmis-smm.css?v=20261223c" rel="stylesheet">
 </head>
 <body>
 
@@ -466,7 +466,63 @@
     </div>
   </div>
 
-  <!-- Official Printable Form Host (PDF pages 6–14; hidden on screen) -->
+  <!-- Full Form Web Preview Modal (Verify before Submission) -->
+  <div class="modal fade" id="formPreviewModal" tabindex="-1" aria-labelledby="formPreviewModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+      <div class="modal-content emmis-modal">
+        <div class="modal-header py-2 px-3 bg-light">
+          <h2 class="modal-title h6 fw-bold mb-0" id="formPreviewModalLabel">
+            <i class="bi bi-file-earmark-text text-primary me-1"></i> Full Form Preview — Verify All Details
+          </h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body p-2 p-md-3" style="background:#dde3ec;">
+          <div id="formPreviewBody" class="web-preview-sheets"></div>
+        </div>
+        <div class="modal-footer py-2 px-3 justify-content-between">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close &amp; Edit</button>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-outline-primary" id="btnPreviewPrint"><i class="bi bi-printer me-1"></i> Print</button>
+            <button type="button" class="btn btn-sm btn-success" id="btnPreviewProceedSubmit"><i class="bi bi-send-check me-1"></i> Proceed to Submit</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Final Submission Confirmation Modal -->
+  <div class="modal fade" id="confirmSubmitModal" tabindex="-1" aria-labelledby="confirmSubmitModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content emmis-modal">
+        <div class="modal-header py-2 px-3 bg-success text-white">
+          <h2 class="modal-title h6 fw-bold mb-0" id="confirmSubmitModalLabel">
+            <i class="bi bi-shield-check me-1"></i> Confirm Final Submission
+          </h2>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body small">
+          <p class="mb-2">Please confirm that you have verified all details for <strong id="confirmSubmitSchool"></strong>.</p>
+          <div class="alert alert-warning py-2 px-3 mb-3 small">
+            <i class="bi bi-lock-fill me-1"></i> Once submitted, this visit report becomes <strong>read-only</strong> and cannot be edited or deleted.
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="chkConfirmPreviewed">
+            <label class="form-check-label small fw-semibold text-dark" for="chkConfirmPreviewed">
+              I have previewed all details and wish to proceed with final submission.
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer py-2 px-3">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Review Again</button>
+          <button type="button" class="btn btn-sm btn-success" id="btnConfirmSubmitOk" disabled>
+            <i class="bi bi-check2-circle me-1"></i> Confirm &amp; Submit
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Official Printable Form Host (hidden on screen) -->
   <div id="printFormHost" class="print-form-host" aria-hidden="true"></div>
 
   <!-- Toast Stack -->
@@ -475,8 +531,8 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="js/data.js?v=20261223a"></script>
-  <script src="js/survey-pdf.js?v=20261223a"></script>
-  <script src="js/app.js?v=20261223a"></script>
+  <script src="js/data.js?v=20261223c"></script>
+  <script src="js/survey-pdf.js?v=20261223c"></script>
+  <script src="js/app.js?v=20261223c"></script>
 </body>
 </html>
